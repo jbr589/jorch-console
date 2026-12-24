@@ -1,0 +1,22 @@
+{
+  "commit": "d26365d373a628877ad429d6cacde316691b5f67",
+  "files": {
+    "README.md": "88e44c4b51269fbc35c4b4fe2159b5f9f90d9764",
+    "cost.md": "8a97a3d2d0ed0291db5ddbfcc02b8636f56c2edd",
+    "epic.md": "fc059566fea9aac9384b57d29e2f913bd221a891",
+    "gate.md": "fd12d5ef3a0253ef712a6befc2e28bec72739eaf",
+    "guards.md": "588560ee6ae283b15fdaf99582ed864cf14d5176",
+    "handover.md": "fed0ccbd17293e5c66aa5c0ac0d39b5da56d7f3f",
+    "idea.md": "fc621c84d7a899dcaa2c757a50a757a40baa86e0",
+    "instruction.md": "f519191e60ae9a4e3a8d8602dd53756dbedd4938",
+    "integration.md": "2ae7d8846d565380c7412cea5f788cd05edc4e34",
+    "message.md": "da8c1dfad6bf3721c7d4da7db3cab819a0b24444",
+    "orchestrator.md": "e23e73fdb4b952d3e96d00c02b6f683414b63581",
+    "plan.md": "23c80b20921c18b8ac075e72b0dcc67047dd372b",
+    "queue.md": "e4ac6252eb1af96dd4b421bbfb9a264d8ca265d8",
+    "report.md": "4021ee6d09096217094cb1425b795f419b384e7b",
+    "session.md": "e10a88a655c318c33b7655fd328d18e3500fcfe1",
+    "task.md": "90617132ebcf8c1ab701487c671d35b579f875fe",
+    "typed-agent.md": "50ceed7263c505373c8819a044c7747bb735160a"
+  }
+}

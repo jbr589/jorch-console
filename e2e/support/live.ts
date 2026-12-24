@@ -1,0 +1,72 @@
+// The server of the console, run for one test on a free port, with a made-up registry: the live pages have no preview.
+import { ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { test as base } from '@playwright/test';
+import { liveRun, makeRegistry } from '../../test/support/registry.mjs';
+
+export interface Registry { dir: string; file: string; exec(sql: string): void }
+export interface Live {
+  url: string;
+  port: number;
+  registry: Registry;
+  /** The process now running: a test may suspend it. */
+  server: () => ChildProcess;
+  stop: () => Promise<void>;
+  /** Starts it again, on the same port. */
+  start: () => Promise<void>;
+}
+
+// Never the real registry: what jorch told the session that runs the tests is taken away.
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('JORCH_')));
+
+async function serve(dir: string, port: number): Promise<{ child: ChildProcess; port: number }> {
+  const child = spawn(process.execPath, ['server/server.mjs'], {
+    // Its home is the folder of the registry: its git reads no configuration of the machine.
+    env: { ...env, PORT: String(port), JORCH_STATE_DIR: dir, HOME: dir, XDG_CONFIG_HOME: dir }, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let out = '';
+  for await (const chunk of child.stdout!.iterator({ destroyOnReturn: false })) {
+    out += chunk;
+    const listening = out.match(/http:\/\/127\.0\.0\.1:(\d+)\//);
+    if (listening) return { child, port: Number(listening[1]) };
+  }
+  throw new Error(`the server of the console has not started: ${out}`);
+}
+
+export const test = base.extend<{ live: Live; schema: number }>({
+  // The schema of the registry: the last one, unless a test asks for a former one.
+  schema: [5, { option: true }],
+  live: async ({ schema }, use) => {
+    const cleanups: (() => void)[] = [];
+    const registry = makeRegistry({ after: (one: () => void) => cleanups.push(one) }, { timeout: 5000, schema });
+    liveRun(registry);
+    let running = await serve(registry.dir, 0);
+    const { port } = running;
+    const stop = async () => {
+      const { child } = running;
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const closed = once(child, 'close');
+      child.kill('SIGKILL');
+      await closed;
+    };
+    await use({
+      url: `http://127.0.0.1:${port}`, port, registry, stop,
+      server: () => running.child,
+      start: async () => { running = await serve(registry.dir, port); },
+    });
+    await stop();
+    cleanups.forEach((one) => one());
+  },
+});
+
+/** A writer killed in the middle of its transaction: it leaves its journal, and the registry needs a recovery. */
+export function killWriter({ file }: Registry): void {
+  const script = `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
+    db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
+    const insert = db.prepare('INSERT INTO repo VALUES (?, ?)');
+    for (let i = 0; i < 2000; i += 1) insert.run(String(i).padEnd(500, 'x'), 'main');
+    process.kill(process.pid, 'SIGKILL');`;
+  spawnSync(process.execPath, ['-e', script, file], { timeout: 60_000 });
+}

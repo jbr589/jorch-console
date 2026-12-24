@@ -1,0 +1,89 @@
+/* Design tokens and base components. The dark theme is the default: index.html sets data-theme="dark". */
+:root {
+  --font-ui: system-ui, -apple-system, "Segoe UI", "Ubuntu Sans", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --bg: #F3F3F1; --surface: #FFFFFF; --surface-2: #F0F0EE; --surface-3: #E7E7E4;
+  --text: #17191C; --text-muted: #565C64; --text-faint: #646A72;
+  --border: #E0E1E3; --border-strong: #C4C7CB;
+  --accent: #C0440A; --accent-soft: #FBE7DB; --accent-ink: #FFFFFF; --accent-text: #A63A08;
+  --shadow-1: 0 1px 2px rgb(20 22 26 / .06), 0 1px 1px rgb(20 22 26 / .04);
+  --st-working: #0E7C46; --st-working-bg: #E0F2E6;
+  --st-awaiting-ci: #0E7490; --st-awaiting-ci-bg: #DDF0F5;
+  --st-blocked: #9A4407; --st-blocked-bg: #FBE9D3;
+  --st-awaiting-close: #4338CA; --st-awaiting-close-bg: #E6E6FB;
+  --st-done: #3A6A50; --st-done-bg: #E4EEE7;
+  --st-failed: #B91C1C; --st-failed-bg: #FBDFDC;
+  --st-idle: #565B62; --st-idle-bg: #E9EAEC;
+  --st-stopped: #6A5B45; --st-stopped-bg: #EDE7DB;
+  --st-closed: #5A5F66; --st-closed-bg: #E7E8EA;
+  --st-unknown: #6D4A9B; --st-unknown-bg: #EDE4F6;
+  --r-sm: 6px; --r-lg: 16px; --r-pill: 999px;
+  --fs: .9375rem; --fs-s: .875rem; --fs-xs: .8125rem; /* 13 px: the floor for any visible text */
+  --fs-title: 1.5rem; --fs-section: 1.125rem; --fs-brand: 1rem;
+  --pad: .8rem; --gap: .75rem; --bar-h: 3.25rem;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #121316; --surface: #1A1C20; --surface-2: #212328; --surface-3: #2A2C32;
+  --text: #ECEDEF; --text-muted: #A3A9B1; --text-faint: #8D939B;
+  --border: #2B2D33; --border-strong: #3C3F46;
+  --accent: #E88A45; --accent-soft: #35261A; --accent-ink: #1A110A; --accent-text: #E88A45;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --st-working: #4FCB8B; --st-working-bg: #16301F;
+  --st-awaiting-ci: #55C3E0; --st-awaiting-ci-bg: #11303A;
+  --st-blocked: #F0AE5E; --st-blocked-bg: #33250F;
+  --st-awaiting-close: #9AA1F2; --st-awaiting-close-bg: #20243F;
+  --st-done: #A3C7B0; --st-done-bg: #1D2A23;
+  --st-failed: #F27C73; --st-failed-bg: #3A1B19;
+  --st-idle: #A8AEB6; --st-idle-bg: #26282D;
+  --st-stopped: #CBB996; --st-stopped-bg: #2E2A1F;
+  --st-closed: #9CA2A9; --st-closed-bg: #22242A;
+  --st-unknown: #CBA7EC; --st-unknown-bg: #2A2037;
+  color-scheme: dark;
+}
+
+[data-tone="working"] { --fg: var(--st-working); --soft: var(--st-working-bg); }
+[data-tone="awaiting-ci"] { --fg: var(--st-awaiting-ci); --soft: var(--st-awaiting-ci-bg); }
+[data-tone="blocked"] { --fg: var(--st-blocked); --soft: var(--st-blocked-bg); }
+[data-tone="awaiting-close"] { --fg: var(--st-awaiting-close); --soft: var(--st-awaiting-close-bg); }
+[data-tone="done"] { --fg: var(--st-done); --soft: var(--st-done-bg); }
+[data-tone="failed"] { --fg: var(--st-failed); --soft: var(--st-failed-bg); }
+[data-tone="idle"] { --fg: var(--st-idle); --soft: var(--st-idle-bg); }
+[data-tone="stopped"] { --fg: var(--st-stopped); --soft: var(--st-stopped-bg); }
+[data-tone="closed"] { --fg: var(--st-closed); --soft: var(--st-closed-bg); }
+[data-tone="unknown"] { --fg: var(--st-unknown); --soft: var(--st-unknown-bg); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 100%; scroll-padding-top: calc(var(--bar-h) + 1rem); }
+jc-root { display: block; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs)/1.5 var(--font-ui); }
+main { max-width: 1480px; margin: 0 auto; padding: calc(var(--bar-h) + 1.25rem) 1.25rem 4rem; }
+@media (width < 480px) { main { padding-inline: .75rem; } }
+h1 { font-size: var(--fs-title); font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+a { color: var(--text); }
+a:hover { color: var(--accent-text); }
+button { font: inherit; }
+button { min-height: 2rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: clip; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2rem; padding: .3rem .75rem; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--text-muted); font-size: var(--fs-xs); cursor: pointer; }
+.btn:hover { color: var(--text); border-color: var(--text-faint); }
+.btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.segments { display: inline-flex; align-items: center; padding: .2rem; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
+.segments .btn { border-color: transparent; background: transparent; }
+.segments .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+/* A state is a glyph, a word and a tone, never the tone alone. */
+[data-state-pill] { display: inline-flex; align-items: center; gap: .4rem; padding: .12rem .6rem; min-height: 1.6rem; border-radius: var(--r-pill); background: var(--soft); color: var(--fg); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+[data-state-pill] [data-glyph] { font-size: .875rem; line-height: 1; }
+[data-state-pill][data-tone="unknown"] { outline: 1.5px dashed color-mix(in srgb, var(--fg) 55%, transparent); outline-offset: -1.5px; }
+
+/* The text of a page: a readable measure; a link in it is underlined, as by default. */
+.prose { max-width: 48rem; overflow-wrap: break-word; }
+.prose h2 { margin: 2rem 0 .5rem; font-size: var(--fs-section); }
+code { font-family: var(--font-mono); font-size: max(.9em, var(--fs-xs)); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

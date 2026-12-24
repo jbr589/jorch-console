@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <title>jorch console</title>
+    <base href="/">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <link rel="icon" href="data:,">
+    <script>
+      // Before the first paint: the page is already written, the application would apply the choice too late.
+      try {
+        var theme = localStorage.getItem('jc.theme');
+        if (theme === 'dark' || theme === 'light') document.documentElement.setAttribute('data-theme', theme);
+        else if (theme !== null) console.warn('jc.theme: unknown stored theme discarded, using dark');
+      } catch (refused) {
+        // The browser refuses storage: the page stays dark.
+      }
+    </script>
+  </head>
+  <body>
+    <jc-root></jc-root>
+  </body>
+</html>

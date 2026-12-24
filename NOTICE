@@ -1,0 +1,7 @@
+jorch-console — Copyright 2026 Joffray Braga
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository embeds no third-party component. Angular, RxJS and tslib, and the tools that build and test the
+pages, are installed from npm and are not redistributed here: each keeps its own license. The concept pages and the
+descriptions of the registry schema in `content/` are copied from jorch (Apache-2.0, same author).
