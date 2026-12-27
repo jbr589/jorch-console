@@ -1,5 +1,10 @@
 # Changes
 
+## [Unreleased]
+
+- **Schema 8 of the registry**, which a later version of jorch than 0.2.0 writes. The console reads schemas 2 to 8, so it can be updated before
+  jorch. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows as such.
+
 ## [0.2.0]
 
 - **Within reach on a tablet.** A command that Sessions, the page of a run or Ideas gives in a block of its own has a button "Copy", which copies it

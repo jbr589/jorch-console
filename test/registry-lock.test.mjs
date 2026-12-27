@@ -12,7 +12,7 @@ const ROOT = join(import.meta.dirname, '..');
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:GIT_|CI_|CI$|JORCH_)/.test(name)));
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const LOCK = json(join(ROOT, 'content/registry.lock.json'));
-const FORMER = [2, 3, 4, 5, 6].map((schema) => json(join(ROOT, `content/registry-${schema}.lock.json`)));
+const FORMER = [2, 3, 4, 5, 6, 7].map((schema) => json(join(ROOT, `content/registry-${schema}.lock.json`)));
 
 // The 240 names of the cases, whatever order the lock holds them in.
 const names = ['launched', 'active', 'reported', 'relieved', 'closed'].flatMap((state) =>
@@ -118,7 +118,7 @@ test('sync: writes the schema and the answers of the code at the commit, twice t
   const before = snapshot(source.dir);
   const dir = workspace(t);
   const file = join(dir, 'content/registry.lock.json');
-  const former = () => [2, 3, 4, 5, 6].map((schema) => readFileSync(join(dir, `content/registry-${schema}.lock.json`), 'utf8'));
+  const former = () => [2, 3, 4, 5, 6, 7].map((schema) => readFileSync(join(dir, `content/registry-${schema}.lock.json`), 'utf8'));
   const kept = former();
   const outside = { JORCH_STATE_DIR: join(dir, 'real'), JORCH_SESSION: 'S9', HOME: dir };
   const written = [source.head.slice(0, 10), source.head].map((commit) => {
@@ -141,9 +141,10 @@ test('sync: writes the schema and the answers of the code at the commit, twice t
   for (const name of names) assert.equal(lock.states[name], name);
 });
 
-test('lock: six schemas, 2, 3, 4, 5, 6 and 7, whose answers are the same', () => {
-  assert.deepEqual([...FORMER, LOCK].map((one) => one.schema), [2, 3, 4, 5, 6, 7]);
+test('lock: seven schemas, 2, 3, 4, 5, 6, 7 and 8, whose answers are the same', () => {
+  assert.deepEqual([...FORMER, LOCK].map((one) => one.schema), [2, 3, 4, 5, 6, 7, 8]);
   assert.ok(LOCK.columns.session.includes('cost'));
+  for (const table of ['gate', 'session']) assert.ok(LOCK.columns[table].includes('chrome'), table);
   for (const one of FORMER) assert.deepEqual(LOCK.states, one.states);
 });
 

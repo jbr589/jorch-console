@@ -226,7 +226,7 @@ test('path: in no message of the feed, no answer, no error and no line of the se
   await until(() => messages.includes(PLACE), 'the command');
   registry.exec('UPDATE meta SET schema = 9');
   await ask('other-schema');
-  registry.exec("UPDATE meta SET schema = 7; UPDATE session SET process = 'not json'");
+  registry.exec("UPDATE meta SET schema = 8; UPDATE session SET process = 'not json'");
   await ask('unreadable');
   registry.exec('UPDATE session SET process = NULL; ALTER TABLE session RENAME COLUMN key_file TO other');
   await ask('other-schema');

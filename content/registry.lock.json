@@ -1,11 +1,11 @@
 {
-  "commit": "bb8687b82e86677c76194318c79d5618fd039a02",
-  "schema": 7,
+  "commit": "c6ec7f9803410b5babd2b6b2e68fecd4b91f359b",
+  "schema": 8,
   "sql": {
     "table": {
       "acknowledgement": "CREATE TABLE acknowledgement (\n  instruction INTEGER NOT NULL REFERENCES instruction, session TEXT NOT NULL REFERENCES session,\n  acknowledged_at INTEGER, refused_at INTEGER, PRIMARY KEY (instruction, session)\n) STRICT",
       "event": "CREATE TABLE event (\n  id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, attempt INTEGER, act TEXT NOT NULL,\n  object TEXT, detail TEXT\n) STRICT",
-      "gate": "CREATE TABLE \"gate\" (\n  id INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES session, type TEXT NOT NULL\n    CHECK (type IN ('go', 'arbitration', 'green-light', 'acceptance', 'publication', 'closure', 'instruction')),\n  plan INTEGER REFERENCES plan, revision TEXT, -- null when it is not about a plan\n  target TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', -- never null: two nulls are distinct in a unique index\n  source TEXT NOT NULL DEFAULT 'question' CHECK (source IN ('question', 'free')), entry TEXT,\n  question TEXT NOT NULL, options TEXT NOT NULL,\n  state TEXT NOT NULL DEFAULT 'asked' CHECK (state IN ('asked', 'decided', 'lapsed')), answer TEXT, decision TEXT,\n  executed INTEGER NOT NULL DEFAULT 0 CHECK (executed IN (0, 1)), tool_use TEXT, note TEXT, decided_at INTEGER,\n  asks INTEGER NOT NULL DEFAULT 1, asked_at INTEGER\n, repo TEXT REFERENCES repo, tier TEXT, effort TEXT CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))) STRICT",
+      "gate": "CREATE TABLE \"gate\" (\n  id INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES session, type TEXT NOT NULL\n    CHECK (type IN ('go', 'arbitration', 'green-light', 'acceptance', 'publication', 'closure', 'instruction')),\n  plan INTEGER REFERENCES plan, revision TEXT, -- null when it is not about a plan\n  target TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', -- never null: two nulls are distinct in a unique index\n  source TEXT NOT NULL DEFAULT 'question' CHECK (source IN ('question', 'free')), entry TEXT,\n  question TEXT NOT NULL, options TEXT NOT NULL,\n  state TEXT NOT NULL DEFAULT 'asked' CHECK (state IN ('asked', 'decided', 'lapsed')), answer TEXT, decision TEXT,\n  executed INTEGER NOT NULL DEFAULT 0 CHECK (executed IN (0, 1)), tool_use TEXT, note TEXT, decided_at INTEGER,\n  asks INTEGER NOT NULL DEFAULT 1, asked_at INTEGER\n, repo TEXT REFERENCES repo, tier TEXT, effort TEXT CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max')), chrome INTEGER NOT NULL DEFAULT 0 CHECK (chrome IN (0, 1))) STRICT",
       "handover": "CREATE TABLE handover (\n  id INTEGER PRIMARY KEY, outgoing TEXT NOT NULL REFERENCES session, outgoing_attempt INTEGER NOT NULL,\n  incoming TEXT NOT NULL UNIQUE REFERENCES session, note TEXT NOT NULL,\n  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'transferred', 'given-up')), reason TEXT, -- why it is given up\n  at INTEGER, deadline INTEGER NOT NULL, stopping INTEGER, -- when the stop of the former session of a run began\n  ended_at INTEGER, lapsed TEXT NOT NULL DEFAULT '[]' -- JSON: the gates that its transfer has lapsed, which keep no time of it\n) STRICT",
       "instruction": "CREATE TABLE instruction (\n  id INTEGER PRIMARY KEY, words TEXT NOT NULL,\n  scope TEXT NOT NULL CHECK (scope IN ('all', 'repo', 'plans')),\n  targets TEXT NOT NULL DEFAULT '[]', -- JSON: the path of the repository, or the numbers of the plans\n  blocks TEXT NOT NULL CHECK (blocks IN ('launch', 'integration', 'push', 'all', 'none')),\n  ends INTEGER, -- null: until lifted\n  state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'lifted', 'expired')),\n  gate INTEGER NOT NULL REFERENCES gate, session TEXT NOT NULL REFERENCES session, at INTEGER\n) STRICT",
       "integration": "CREATE TABLE \"integration\" (\n  id INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES session, run INTEGER REFERENCES run,\n  state TEXT NOT NULL DEFAULT 'requested'\n    CHECK (state IN ('requested', 'refused', 'prepared', 'integrated', 'pushed', 'reverted')),\n  holder TEXT, deadline INTEGER, head TEXT NOT NULL, expected TEXT, \"merge\" TEXT, evidence TEXT, at INTEGER\n) STRICT",
@@ -20,7 +20,7 @@
       "request": "CREATE TABLE request (\n  id INTEGER PRIMARY KEY, sender TEXT NOT NULL, addressee TEXT NOT NULL,\n  type TEXT NOT NULL CHECK (type IN ('question', 'act')), text TEXT NOT NULL,\n  repo TEXT NOT NULL REFERENCES repo, object TEXT, revision TEXT, -- the revision, when the answer holds for it alone\n  seen TEXT, -- the trunk commit at which that revision was last found\n  follows INTEGER REFERENCES request, deadline INTEGER NOT NULL, signalled INTEGER NOT NULL DEFAULT 0 CHECK (signalled IN (0, 1)),\n  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'answered', 'withdrawn', 'lapsed')),\n  answer TEXT, reason TEXT, at INTEGER, ended_at INTEGER -- the reason of a lapse\n) STRICT",
       "run": "CREATE TABLE run (\n  id INTEGER PRIMARY KEY, plan INTEGER NOT NULL REFERENCES plan, session TEXT NOT NULL UNIQUE REFERENCES session,\n  revision TEXT NOT NULL, version TEXT NOT NULL, live INTEGER NOT NULL DEFAULT 1 CHECK (live IN (0, 1))\n) STRICT",
       "sent_prompt": "CREATE TABLE sent_prompt (id INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES session, fingerprint TEXT NOT NULL) STRICT",
-      "session": "CREATE TABLE session (\n  address TEXT PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL REFERENCES repo,\n  type TEXT NOT NULL CHECK (type IN ('framing', 'run', 'talk', 'orchestrator')),\n  state TEXT NOT NULL DEFAULT 'launched' CHECK (state IN ('launched', 'active', 'reported', 'relieved', 'closed')),\n  attempt INTEGER NOT NULL DEFAULT 0, holder TEXT, deadline INTEGER,\n  process TEXT, -- of the harness, recorded by the claim of its window\n  harness_id TEXT, permission_mode TEXT, interactive INTEGER NOT NULL DEFAULT 0 CHECK (interactive IN (0, 1)),\n  turn INTEGER CHECK (turn IN (0, 1)), background TEXT -- NULL: the harness has not said, so unknown\n, need TEXT, gate INTEGER, started_by TEXT, hooks INTEGER, listener TEXT, deaf_since INTEGER, turn_at INTEGER, dialog TEXT, closed_at INTEGER, kept TEXT, noted INTEGER, key_file TEXT, tier TEXT, effort TEXT CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max')), cost TEXT) STRICT",
+      "session": "CREATE TABLE session (\n  address TEXT PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL REFERENCES repo,\n  type TEXT NOT NULL CHECK (type IN ('framing', 'run', 'talk', 'orchestrator')),\n  state TEXT NOT NULL DEFAULT 'launched' CHECK (state IN ('launched', 'active', 'reported', 'relieved', 'closed')),\n  attempt INTEGER NOT NULL DEFAULT 0, holder TEXT, deadline INTEGER,\n  process TEXT, -- of the harness, recorded by the claim of its window\n  harness_id TEXT, permission_mode TEXT, interactive INTEGER NOT NULL DEFAULT 0 CHECK (interactive IN (0, 1)),\n  turn INTEGER CHECK (turn IN (0, 1)), background TEXT -- NULL: the harness has not said, so unknown\n, need TEXT, gate INTEGER, started_by TEXT, hooks INTEGER, listener TEXT, deaf_since INTEGER, turn_at INTEGER, dialog TEXT, closed_at INTEGER, kept TEXT, noted INTEGER, key_file TEXT, tier TEXT, effort TEXT CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max')), cost TEXT, chrome INTEGER NOT NULL DEFAULT 0 CHECK (chrome IN (0, 1))) STRICT",
       "task": "CREATE TABLE task (\n  run INTEGER PRIMARY KEY REFERENCES run,\n  state TEXT NOT NULL DEFAULT 'todo' CHECK (state IN ('todo', 'running', 'done', 'failed')),\n  holder TEXT, deadline INTEGER, failures INTEGER NOT NULL DEFAULT 0, start_commit TEXT,\n  checked_commit TEXT, results TEXT NOT NULL DEFAULT '{}' -- the evidence of done; every result by commit\n, started_at INTEGER, ended_at INTEGER) STRICT",
       "transcript": "CREATE TABLE transcript (\n  session TEXT NOT NULL REFERENCES session, harness_id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (session, harness_id)\n) STRICT",
       "worktree": "CREATE TABLE worktree (\n  session TEXT PRIMARY KEY REFERENCES session, path TEXT NOT NULL, branch TEXT NOT NULL, base TEXT NOT NULL,\n  state TEXT NOT NULL DEFAULT 'wanted' CHECK (state IN ('wanted', 'owned', 'removing', 'removed'))\n) STRICT"
@@ -89,7 +89,8 @@
       "asked_at",
       "repo",
       "tier",
-      "effort"
+      "effort",
+      "chrome"
     ],
     "handover": [
       "id",
@@ -255,7 +256,8 @@
       "key_file",
       "tier",
       "effort",
-      "cost"
+      "cost",
+      "chrome"
     ],
     "task": [
       "run",

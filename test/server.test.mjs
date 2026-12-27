@@ -479,7 +479,7 @@ test('outcomes: no registry and another schema keep the time of the last read, t
   registry.exec('UPDATE meta SET schema = 1');
   const other = await client.next(status('other-schema'));
   const last = client.messages.slice(0, client.messages.indexOf(other)).findLast(status('live'));
-  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7] }, overview: null });
+  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7, 8] }, overview: null });
   registry.exec(`UPDATE meta SET schema = ${lock.schema}`);
   const back = await client.next(status('live'));
   assert.deepEqual([back.schema, back.overview], [null, first.overview]);

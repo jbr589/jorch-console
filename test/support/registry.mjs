@@ -9,11 +9,12 @@ import third from '../../content/registry-3.lock.json' with { type: 'json' };
 import fourth from '../../content/registry-4.lock.json' with { type: 'json' };
 import fifth from '../../content/registry-5.lock.json' with { type: 'json' };
 import sixth from '../../content/registry-6.lock.json' with { type: 'json' };
+import seventh from '../../content/registry-7.lock.json' with { type: 'json' };
 import lock from '../../content/registry.lock.json' with { type: 'json' };
 
 /** By its number, the lock of each schema that the console reads. */
 export const LOCKS = { [second.schema]: second, [third.schema]: third, [fourth.schema]: fourth, [fifth.schema]: fifth,
-  [sixth.schema]: sixth, [lock.schema]: lock };
+  [sixth.schema]: sixth, [seventh.schema]: seventh, [lock.schema]: lock };
 
 export function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'jorch-console-reader-'));
@@ -104,11 +105,15 @@ function toSixth() {
   ];
 }
 
+/** To schema 8: one column, in two tables. */
+const toEighth = () => ['gate', 'session'].map((table) =>
+  `ALTER TABLE ${table} ADD chrome INTEGER NOT NULL DEFAULT 0 CHECK (chrome IN (0, 1))`);
+
 /** Upgrades a registry of the schema `from` to the last one as jorch does, in one transaction. */
 export function upgrade({ exec }, from) {
   const steps = [
     ...(from < 3 ? toThird() : []), ...(from < 4 ? ['ALTER TABLE session ADD key_file TEXT'] : []), ...(from < 5 ? toFifth() : []),
-    ...(from < 6 ? toSixth() : []), 'ALTER TABLE session ADD cost TEXT',
+    ...(from < 6 ? toSixth() : []), ...(from < 7 ? ['ALTER TABLE session ADD cost TEXT'] : []), ...toEighth(),
   ];
   exec(['BEGIN IMMEDIATE', ...steps, `UPDATE meta SET schema = ${lock.schema}`, 'COMMIT'].join(';\n'));
 }

@@ -40,7 +40,7 @@ async function serve(dir: string, port: number, cwd: string, read = dir): Promis
 
 export const test = base.extend<{ live: Live; schema: number; rebuilt: boolean; absent: string }>({
   // The schema of the registry: the last one, unless a test asks for a former one.
-  schema: [7, { option: true }],
+  schema: [8, { option: true }],
   // A test that changes the built site has a server of its own copy: the other ones read `dist`.
   rebuilt: [false, { option: true }],
   // The server reads instead a folder of this name, under that of the registry, which is not there.

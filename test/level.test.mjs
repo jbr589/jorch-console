@@ -253,8 +253,8 @@ test('D5: on schemas 2 to 5 there is no level, also when the text asks for one, 
   }
 });
 
-test('D5: on schemas 6 and 7, a level is said when asked, and none when nothing was asked and the text can be read', (t) => {
-  for (const schema of [6, 7]) {
+test('D5: on schemas 6 to 8, a level is said when asked, and none when nothing was asked and the text can be read', (t) => {
+  for (const schema of [6, 7, 8]) {
     for (const [text, level] of [[plan(), null], [HEAVY, 'tier heavy, effort high']]) {
       assert.equal(queued(t, waiting(t, { text, schema, gos: [{}] }).registry).level, level, `${schema}`);
       assert.equal(page(t, running(t, { text, schema, gos: [{}] }).registry).level, level, `${schema}`);

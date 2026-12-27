@@ -115,13 +115,13 @@ test('D1: with one repository, every situation gives the same overview, runs and
   assert.ok(situations > 30, `${situations}`);
 });
 
-test('D2: with two repositories, schema 7 gives what schema 6 gives, ideas included', limit, async (t) => {
+test('D2: with two repositories, schemas 7 and 8 give what schema 6 gives, ideas included', limit, async (t) => {
   const [web, api] = ['web', 'api'].map((name) => trueRepo(t, name));
   for (const [repo, idea] of [[web, 'plums'], [api, 'quinces']]) {
     repo.idea(idea);
     repo.commit();
   }
-  const [sixth, seventh] = await Promise.all([6, 7].map(async (schema) => {
+  const [sixth, ...later] = await Promise.all([6, 7, 8].map(async (schema) => {
     const registry = makeRegistry(t, { schema });
     record(registry, web, 'web', { schema });
     record(registry, api, 'api', { schema });
@@ -142,7 +142,7 @@ test('D2: with two repositories, schema 7 gives what schema 6 gives, ideas inclu
   const [{ value: overviewed }, { value: run }] = sixth.pages;
   assert.deepEqual([overviewed.queue.map((one) => one.name), run.plan.name], [['web:pruning'], 'api:sowing']);
   assert.deepEqual(sixth.ideas.flatMap((one) => one.ideas.map((idea) => idea.name)).toSorted(), ['plums', 'quinces']);
-  assert.deepEqual(seventh, sixth);
+  for (const one of later) assert.deepEqual(one, sixth);
 });
 
 test('D1: with one repository, only the title, the name, `acts` and `key` of an IdeaRepo differ', limit, (t) => {

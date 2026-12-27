@@ -31,7 +31,7 @@ function trueRepo() {
 function both(live: Live, label = 'api') {
   const [web, api] = [trueRepo(), trueRepo()];
   empty(live.registry);
-  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 7, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
+  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 8, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
   for (const [repo, name] of [[web, 'web'], [api, label]] as const) {
     live.registry.exec(`INSERT INTO repo (path, trunk, label, root) VALUES ('${repo.dir}', 'dev', '${name}', '${repo.root}')`);
   }
@@ -51,7 +51,7 @@ const writer = (live: Live) => ({ ...live.registry, insert: (table: string, row:
 test.describe('with one repository', () => {
   test.use({ schema: 5 });
 
-  test('D1: the pages of Sessions, Plans, Ideas and a run say the same on schema 5 and once upgraded to 7', async ({ page, live }) => {
+  test('D1: the pages of Sessions, Plans, Ideas and a run say the same on schema 5 and once upgraded to 8', async ({ page, live }) => {
     const repo = trueRepo();
     follow(live.registry, repo);
     const registry = writer(live);
@@ -200,7 +200,7 @@ test('D6: on Ideas two repositories have boxes, each line names its own, and a t
 
 test('D6: a tick on Ideas survives a read, and does not pass to the repository that takes its path', async ({ page, live }) => {
   empty(live.registry);
-  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 7, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
+  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 8, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
   const web = trueRepo();
   const add = (label: string) => `INSERT INTO repo (path, trunk, label, root) VALUES ('${web.dir}', 'dev', '${label}', '${web.root}')`;
   const read = () => addNotice(writer(live), 'S0', 'report', 'S1');
@@ -226,7 +226,7 @@ test('D6: a tick on Ideas survives a read, and does not pass to the repository t
 
 test('D2: on Ideas, a second repository takes nothing from the reader, and another first commit takes the tick', async ({ page, live }) => {
   empty(live.registry);
-  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 7, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
+  live.registry.exec("INSERT INTO meta (id, schema, tool) SELECT 'meta', 8, 'test' WHERE NOT EXISTS (SELECT 1 FROM meta)");
   const [web, api] = [trueRepo(), trueRepo()];
   const add = (label: string, repo: typeof web) =>
     live.registry.exec(`INSERT INTO repo (path, trunk, label, root) VALUES ('${repo.dir}', 'dev', '${label}', '${repo.root}')`);
