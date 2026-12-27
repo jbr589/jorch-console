@@ -826,7 +826,7 @@ line for it. A registry of schema 2 has none, so it needs no word of its own.
 ### The schemas
 
 The console reads seven schemas: 2, 3, that of this section, 4, that of "Who pays" below, 5, that of "The handover", 6, that of several
-repositories under one orchestrator, 7, that which keeps the cost of a session, and 8, that which keeps who asks for Claude in Chrome. So jorch
+repositories under one orchestrator, 7, that which keeps the cost of a session, and 8, that which keeps whether Claude in Chrome is asked for. So jorch
 can be installed before or after the console is changed, and be upgraded while the console runs. Each one only adds to the one before. Schema 3:
 the tables `request`, `note`, `note_plan`, `instruction` and `acknowledgement`, the column `session.noted`, and the type `instruction` of a gate.
 Schema 4: the column `session.key_file`. Schema 5: the table `handover`. Schema 6: the columns `repo.label`, `repo.root`, `gate.repo`,
