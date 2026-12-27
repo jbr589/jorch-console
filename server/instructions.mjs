@@ -33,14 +33,19 @@ export function holding(instructions, what, living) {
 }
 
 /** As the page shows them, each with the open sessions of its scope. */
-export function described(instructions, acknowledgements, sessions, plans) {
+export function described(instructions, acknowledgements, sessions, plans, names) {
   const when = new Map(acknowledgements.map((row) => [`${row.instruction} ${row.session}`, row.acknowledged_at]));
-  const named = new Map(plans.map((plan) => [plan.id, `${plan.name} (${plan.repo})`]));
+  // A full name says its repository by itself; a bare one has it between brackets.
+  const named = new Map(plans.map((plan) => {
+    const full = names.plan(plan.repo, plan.name);
+    return [plan.id, full === plan.name ? `${plan.name} (${plan.repo})` : full];
+  }));
+  const target = (one, scope) => (scope === 'repo' ? names.repository(String(one)) : (scope === 'plans' && named.get(one)) || String(one));
   return instructions.map((one) => ({
     id: `I${one.id}`, words: one.words, scope: one.scope, blocks: one.blocks, since: one.at, ends: one.ends,
     readable: one.list !== null,
     targets: one.list === null ? [one.targets]
-      : one.scope === 'all' ? [] : one.list.map((target) => (one.scope === 'plans' && named.get(target)) || String(target)),
+      : one.scope === 'all' ? [] : one.list.map((each) => target(each, one.scope)),
     sessions: sessions.filter((session) => covers(one, of(session))).map((session) => {
       const acknowledged = when.get(`${one.id} ${session.address}`) ?? null;
       // `report` is the last one that counts: a session that is done has nothing to acknowledge. Nor has one that is relieved, and one
@@ -60,7 +65,10 @@ export function late(instructions, notices, sessions) {
   const told = new Set();
   return notices.filter((notice) => notice.kind === 'late' && notice.recipient === 'H').flatMap(({ id, object }) => {
     const session = sessions.get(object);
-    if (!session || told.has(object) || ['interrupted', 'failed-start', 'handing-over'].includes(session.observed)) return [];
+    // One that jorch is closing is given without an observed state, and is as dead as an interrupted one.
+    if (!session || told.has(object) || session.closing || ['interrupted', 'failed-start', 'handing-over'].includes(session.observed)) {
+      return [];
+    }
     const open = instructions.map((one) => ({
       id: `I${one.id}`,
       notice: notices.find((notice) => notice.kind === 'instruction' && notice.signalled === 1 && notice.recipient === object

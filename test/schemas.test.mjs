@@ -4,13 +4,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { ideasReader, readRepos } from '../server/ideas.mjs';
 import { readOverview } from '../server/overview.mjs';
 import { openRegistry } from '../server/registry.mjs';
 import { readRun } from '../server/run.mjs';
 import * as made from './support/registry.mjs';
 
-const { LOCKS, T, makeRegistry, makeRepo, upgrade } = made;
-const SCHEMAS = [2, 3, 4, 5];
+const { LOCKS, T, follow, makeRegistry, makeRepo, upgrade } = made;
+const SCHEMAS = [2, 3, 4, 5, 6, 7];
 
 const SITUATIONS = Object.keys(made).filter((name) => typeof made[name] === 'function' && ![...made.PARTS, ...made.HANDOVERS].includes(name));
 // What some of them take, to reach their other rows.
@@ -35,21 +36,39 @@ function pages(t, registry) {
   return JSON.parse(JSON.stringify(results).replaceAll(registry.dir, '<registry>'));
 }
 
-/** The commands that resume a dead orchestrator, taken out of its pages: schema 5 alone gives one. */
+/** The commands that resume a dead orchestrator, taken out of its pages: only schemas 5 and later give one. */
 function resumes([overview]) {
   const waits = overview.value.waiting.filter((wait) => wait.kind === 'orchestrator');
   return waits.map((wait) => [wait.resume, delete wait.resume][0]);
 }
 
-/** The pages of the same rows, written by `write`, on a registry of each schema. */
-function onEach(t, write) {
-  return SCHEMAS.map((schema) => {
+/** A repository with one commit. */
+function trueRepo(t) {
+  const repo = makeRepo(t);
+  repo.commit();
+  return repo;
+}
+
+/**
+ * The pages of the same rows, written by `write`, on a registry of each of `schemas`. The made-up folder of the fixture, where it
+ * is, is a true repository, the same one on each: from schema 6, a folder that does not exist is a repository that is gone.
+ */
+function onEach(t, write, schemas = SCHEMAS) {
+  const repo = trueRepo(t);
+  return schemas.map((schema) => {
     const registry = makeRegistry(t, { schema });
     write(registry);
+    follow(registry, repo);
     const db = new DatabaseSync(registry.file, { readOnly: true });
     assert.equal(db.prepare('SELECT schema FROM meta').get().schema, schema);
     db.close();
     const made = pages(t, registry);
+    // Its own field from schema 6: the revisions are made up, so the level of a run is unknown there, and no former schema has one.
+    for (const { value } of made.slice(1)) {
+      if (!value || value.movedTo) continue; // no page of a run
+      assert.equal(value.level, schema < 6 ? null : 'tier unknown, effort unknown');
+      delete value.level;
+    }
     const commands = resumes(made);
     if (schema < 5) assert.deepEqual(commands, commands.map(() => null));
     return made;
@@ -63,6 +82,17 @@ for (const name of SITUATIONS) {
     test(`D1: ${name}${option ? ` ${JSON.stringify(option)}` : ''} gives the same overview and runs on every schema`, (t) => {
       const [second, ...later] = onEach(t, (registry) => made[name](registry, option));
       for (const one of later) assert.deepEqual(one, second);
+    });
+  }
+}
+
+// The handovers, which a registry before schema 5 cannot hold.
+const HANDOVER_VARIANTS = { mainHandingOver: [{ gone: true }], runHandingOver: [{ gone: true }] };
+for (const name of made.HANDOVERS) {
+  for (const option of [undefined, ...(HANDOVER_VARIANTS[name] ?? [])]) {
+    test(`D1: ${name}${option ? ` ${JSON.stringify(option)}` : ''} gives the same overview and runs on schemas 5, 6 and 7`, (t) => {
+      const [fifth, ...later] = onEach(t, (registry) => made[name](registry, option), [5, 6, 7]);
+      for (const one of later) assert.deepEqual(one, fifth);
     });
   }
 }
@@ -81,19 +111,22 @@ for (const config of ['{"slots": 1}', 'not json']) {
   });
 }
 
-// What a registry of each schema cannot do without: also all that it adds to the one before.
+// What a registry of each schema cannot do without: also all that it adds to the one before. SQLite drops no column that an
+// index names: the index goes first.
+const INDEXED = { 'gate.repo': 'DROP INDEX one_open_gate; ', 'repo.label': 'DROP INDEX one_label; ' };
 const added = (schema) => {
   const [before, own] = [LOCKS[schema - 1].columns, LOCKS[schema].columns];
   return [
     ...Object.keys(own).filter((table) => !(table in before)).map((table) => `DROP TABLE ${table}`),
     ...Object.entries(before).flatMap(([table, names]) =>
-      own[table].filter((name) => !names.includes(name)).map((name) => `ALTER TABLE ${table} DROP COLUMN ${name}`)),
+      own[table].filter((name) => !names.includes(name))
+        .map((name) => `${INDEXED[`${table}.${name}`] ?? ''}ALTER TABLE ${table} DROP COLUMN ${name}`)),
   ];
 };
 const shared = ['DROP TABLE sent_prompt', 'ALTER TABLE session DROP COLUMN kept'];
 const WITHOUT = [
   ...shared.map((sql) => [2, sql]),
-  ...[3, 4, 5].flatMap((schema) => [...shared, ...added(schema)].map((sql) => [schema, sql])),
+  ...[3, 4, 5, 6, 7].flatMap((schema) => [...shared, ...added(schema)].map((sql) => [schema, sql])),
 ];
 
 /** What the reader says of a registry of `schema` after `sql`. */
@@ -103,9 +136,11 @@ function outcome(t, schema, sql) {
   return reader(t, registry).read(() => 'read');
 }
 
-test('D2: schema 3 adds tables and a column to schema 2, schema 4 a column to schema 3, and schema 5 a table to schema 4', () => {
-  assert.deepEqual([3, 4, 5].map((schema) => added(schema).map((sql) => sql.split(' ').at(-1)).sort()),
-    [['acknowledgement', 'instruction', 'note', 'note_plan', 'noted', 'request'], ['key_file'], ['handover']]);
+test('D2: what each schema adds to the one before, the columns of schemas 6 and 7 included', () => {
+  assert.deepEqual([3, 4, 5, 6, 7].map((schema) => added(schema).map((sql) => sql.split(' ').at(-1)).sort()), [
+    ['acknowledgement', 'instruction', 'note', 'note_plan', 'noted', 'request'], ['key_file'], ['handover'],
+    ['effort', 'effort', 'label', 'repo', 'root', 'tier', 'tier'], ['cost'],
+  ]);
 });
 
 for (const [schema, sql] of WITHOUT) {
@@ -115,37 +150,91 @@ for (const [schema, sql] of WITHOUT) {
 }
 
 test('D2: a number without a lock is other-schema, with those that are read', (t) => {
-  for (const found of [0, 1, 6]) {
-    assert.deepEqual(outcome(t, 5, `UPDATE meta SET schema = ${found}`), { status: 'other-schema', found, known: SCHEMAS });
+  for (const found of [0, 1, 8]) {
+    assert.deepEqual(outcome(t, 7, `UPDATE meta SET schema = ${found}`), { status: 'other-schema', found, known: SCHEMAS });
   }
 });
 
 test('D2: the number says which lock a registry is held against', (t) => {
-  for (const schema of [2, 3, 4]) {
+  for (const schema of [2, 3, 4, 5, 6]) {
     assert.equal(outcome(t, schema, `UPDATE meta SET schema = ${schema + 1}`).status, 'other-schema');
     // All that a schema adds is extra for the lock of the one before.
     assert.equal(outcome(t, schema + 1, `UPDATE meta SET schema = ${schema}`).status, 'ok');
   }
 });
 
-// Every object of a registry with its SQL.
-function objects({ file }) {
+/** The rows of a query on the file of a registry. */
+function rows({ file }, sql) {
   const db = new DatabaseSync(file, { readOnly: true });
-  const rows = db.prepare('SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name').all();
+  const found = db.prepare(sql).all();
   db.close();
-  return rows.map((row) => ({ ...row }));
+  return found.map((row) => ({ ...row }));
 }
 
-for (const from of [2, 3, 4]) test(`D3: the upgrade of the tests from schema ${from} gives the SQL of schema 5, and an open reader reads it next, with the same rows`, (t) => {
+// Every object of a registry with its SQL.
+const objects = (registry) => rows(registry, 'SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name');
+
+/** A value of a page with several repositories as it reads with one: without the short names that `upgrade` of the tests gives. */
+const unnamed = (value) => JSON.parse(JSON.stringify(value).replace(/repository-\d+: ?| \(repository-\d+\)/g, ''));
+
+for (const from of [2, 3, 4, 5, 6]) test(`D3: the upgrade of the tests from schema ${from} gives the SQL of schema 7, and an open reader reads it next, with the same rows`, (t) => {
   const registry = makeRegistry(t, { schema: from });
   made.orchard(registry);
+  // Two true repositories: from schema 6, a folder that does not exist is a repository that is gone.
+  const [orchard, pear] = [trueRepo(t), trueRepo(t)];
+  follow(registry, orchard, from < 6 ? undefined : { label: 'repository-1' });
+  registry.insert('repo', { path: pear.dir, trunk: 'dev', ...(from >= 6 && { label: 'repository-2' }) });
+  // Two gates of no plan, whose repository is that of their session.
+  made.addSession(registry, 'S4', { repo: pear.dir });
+  made.addGate(registry, 'S1', { target: 'ladder', ...made.CHOSEN });
+  made.addGate(registry, 'S4', { target: 'shed', ...made.CHOSEN });
+  // A registry of schema 6 has these already: jorch has written them.
+  if (from >= 6) {
+    registry.exec('UPDATE gate SET repo = ifnull((SELECT repo FROM plan WHERE id = gate.plan), (SELECT repo FROM session WHERE address = gate.session))');
+  }
   const open = reader(t, registry);
   const before = readOverview(open);
   assert.equal(before.status, 'ok');
   upgrade(registry, from);
   assert.deepEqual(objects(registry), objects(makeRegistry(t)));
+  const labels = rows(registry, 'SELECT label FROM repo').map((row) => row.label);
+  assert.deepEqual([labels.length, new Set(labels).size, labels.every(Boolean)], [2, 2, true]);
+  // The first one is of the plan `pruning`, in a session of the orchard.
+  assert.deepEqual(rows(registry, 'SELECT session, repo FROM gate ORDER BY id').map((row) => [row.session, row.repo]),
+    [['S3', orchard.dir], ['S1', orchard.dir], ['S4', pear.dir]]);
   assert.equal(open.changed(), true);
-  assert.deepEqual(readOverview(open), before);
+  const after = readOverview(open);
+  assert.equal(after.status, 'ok');
+  // The same rows, but that with two repositories schema 6 and later give full names; from 6, they were there already.
+  const named = (name) => (from < 6 ? `repository-1:${name}` : name);
+  assert.deepEqual(after.value.plans.map((one) => one.name), before.value.plans.map((one) => named(one.name)));
+  assert.deepEqual(from < 6 ? unnamed(after.value) : after.value, before.value);
+});
+
+test('D5: a cost stays on the server: with an amount, with {} and with null, the answers are the same, and none has it', async (t) => {
+  const registry = makeRegistry(t);
+  made.orchard(registry);
+  const repo = makeRepo(t);
+  repo.idea('pears');
+  repo.commit();
+  follow(registry, repo);
+  const answers = async (cost) => {
+    registry.exec(`UPDATE session SET cost = ${cost === null ? 'NULL' : `'${cost}'`} WHERE address = 'S2'`);
+    const [overview, , run] = pages(t, registry);
+    // S2 is closed, and both answers are about it.
+    assert.deepEqual([overview.value.closed.map((one) => one.address), run.value.address, run.value.stored], [['S2'], 'S2', 'closed']);
+    const { status, value } = readRepos(reader(t, registry));
+    assert.equal(status, 'ok');
+    const ideas = await ideasReader().read(value.repos);
+    assert.deepEqual(ideas[0].ideas.map((idea) => idea.name), ['pears']);
+    return JSON.stringify([pages(t, registry), value, ideas]);
+  };
+  const none = await answers(null);
+  for (const cost of ['{"usd":4321.0987,"models":{"made-up-model":4321.0987},"whole":true,"read":8765,"written":6789}', '{}']) {
+    const given = await answers(cost);
+    assert.doesNotMatch(given, /4321|8765|6789|made-up-model/);
+    assert.equal(given, none);
+  }
 });
 
 test('D6: a gate of the type instruction waits with all its lines until answered, and a notice of a new kind is in the inbox', (t) => {
@@ -158,7 +247,10 @@ test('D6: a gate of the type instruction waits with all its lines until answered
   const read = () => readOverview(open).value;
   const { waiting, running } = read();
   assert.deepEqual(waiting, [
-    { kind: 'gate', gate: 'G1', type: 'instruction', question, plan: null, address: 'S1', name: 'MAIN', since: T },
+    {
+      kind: 'gate', gate: 'G1', type: 'instruction', question, plan: null, address: 'S1', name: 'MAIN', since: T, byJorch: false,
+      options: [{ label: 'Whip', text: 'One cut.' }, { label: 'Cleft', text: 'Two cuts.' }],
+    },
   ]);
   assert.equal(running[0].inbox, 1);
   registry.exec("UPDATE gate SET answer = 'Confirm', tool_use = 'call-1'");

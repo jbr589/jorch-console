@@ -118,7 +118,7 @@ test('D3: an overdue request of which the human is told waits after the plans, b
     addInstruction(registry, 1);
     addNotice(registry, 'S2', 'instruction', 'I1', { id: 20, signalled: 1 });
     addNotice(registry, 'H', 'late', 'S2', { id: 0 });
-  });
+  }, { schema: 5 });
   assert.deepEqual(value.waiting.map((one) => one.kind), ['gate', 'plan', 'request', 'request', 'unacknowledged']);
   assert.deepEqual(waits(value), [
     { kind: 'request', request: 'Q2', type: 'question', text: whole('Which row is cut first?'), from: S2, address: 'S1', name: 'MAIN',

@@ -1,8 +1,5 @@
 import { Component } from '@angular/core';
 import { RouterLink, Routes } from '@angular/router';
-import { ConceptPage } from './concepts/concept-page';
-import { ConceptsPage } from './concepts/concepts-page';
-import { CONCEPTS } from './concepts/content.generated';
 import { StatePill } from './ui/state-pill';
 
 @Component({
@@ -19,12 +16,14 @@ class NotFound {}
 const missing = { title: 'Page not found · jorch console', component: NotFound };
 
 export const routes: Routes = [
-  { path: '', title: 'jorch console', component: ConceptsPage },
-  ...CONCEPTS.map((page) => ({ path: `concepts/${page.id}`, title: `${page.title} · jorch console`, component: ConceptPage, data: { page } })),
   // The live pages are loaded on demand, with their feed.
   { path: 'sessions', title: 'Sessions · jorch console', loadComponent: () => import('./sessions/sessions-page').then((page) => page.SessionsPage) },
-  { path: 'sessions/:address', title: ({ params }) => `${params['address']} · jorch console`, loadComponent: () => import('./sessions/run-page').then((page) => page.RunPage) },
+  // `S` and digits as written, parameters after `;` included, which would take the place of the address: a link writes no title.
+  { path: 'sessions/:address', canMatch: [(_, segments) => /^S\d+$/.test(`${segments[1]}`)], title: ({ params }) => `${params['address']} · jorch console`, loadComponent: () => import('./sessions/run-page').then((page) => page.RunPage) },
   { path: 'plans', title: 'Plans · jorch console', loadComponent: () => import('./plans/plans-page').then((page) => page.PlansPage) },
+  { path: 'ideas', title: 'Ideas · jorch console', loadComponent: () => import('./ideas/ideas-page').then((page) => page.IdeasPage) },
+  // The concept pages too, with their text. After the live pages, which then never load it.
+  { path: '', loadChildren: () => import('./concepts/concept.routes').then((concepts) => concepts.conceptRoutes) },
   // `404` is written as a static page of its own: the one a host gives for an unknown address.
   { path: '404', ...missing },
   { path: '**', ...missing },

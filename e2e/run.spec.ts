@@ -1,13 +1,13 @@
 // Judges of `/sessions/<address>`, on the server of the console with made-up registries: each name below says what it judges.
 import AxeBuilder from '@axe-core/playwright';
-import { Page, expect } from '@playwright/test';
+import { Page, Route, expect } from '@playwright/test';
 import {
   CHOSEN, T, addEvent, addGate, addPlan, addReport, addRun, addSession, close, empty, fullRun, gateAnswered, interrupted, liveRun,
   startFailed,
 } from '../test/support/registry.mjs';
 import { time } from '../app/live/time';
 import { Live, test } from './support/live';
-import { SIZES, THEMES, barBox, connection, open } from './support/site';
+import { SIZES, THEMES, answersOf, barBox, connection, listen, open, twoUnchanged } from './support/site';
 
 const steps = (page: Page) => page.locator('#content ol > li');
 const step = (page: Page, name: string | RegExp) => steps(page).filter({ has: page.getByRole('heading', { level: 3, name }) });
@@ -33,7 +33,7 @@ test('D1: the header and the steps in their order, with every field of the run',
   await expect(connection(page)).toContainText('Live');
   for (const text of [/⊘\s*Closed/, 'Planpruning', 'Plan filedocs/plans/pruning.md', 'Revisiona1b2c3', 'Versiontest', 'Runover',
     'Attempt2', 'Permission modeauto', 'Paid byClaude Code account', 'Interactiveyes']) await expect(header(page)).toContainText(text);
-  await expect(header(page)).not.toContainText('stored');
+  await expect(header(page)).not.toContainText('in the registry');
   expect(await names(page)).toEqual(['Go', 'Launch', 'Task', 'Gate G2', 'Integration', 'Integration', 'Report, version 1',
     'Report, version 2', 'Closure']);
 
@@ -132,14 +132,14 @@ test('D1: a gate without a question says none', async ({ page, live }) => {
     fullRun(registry);
     live.registry.exec(`UPDATE gate SET question = ''`);
   });
-  await expect(step(page, 'Gate G2')).toContainText('Questionnone');
+  await expect(step(page, 'Gate G2').locator('dl > div').filter({ hasText: 'Question' }).locator('dd')).toHaveText('none');
 });
 
 test('D2: an observed state hides the stored one and names it', async ({ page, live }) => {
   await show(page, live, interrupted);
-  await expect(header(page).locator('.state')).toHaveText(/^\s*■\s*Interrupted\s*\(stored: active\)\s*$/);
+  await expect(header(page).locator('.state')).toHaveText(/^\s*■\s*Interrupted\s*\(active in the registry\)\s*$/);
   await show(page, live, startFailed);
-  await expect(header(page).locator('.state')).toHaveText(/^\s*!\s*Start failed\s*\(stored: launched\)\s*$/, { timeout: 10_000 });
+  await expect(header(page).locator('.state')).toHaveText(/^\s*!\s*Start failed\s*\(launched in the registry\)\s*$/, { timeout: 10_000 });
 });
 
 test('D2: an unknown word is the pill unknown with the raw word', async ({ page, live }) => {
@@ -165,6 +165,28 @@ test('D3: a text of another shape is shown as it is', async ({ page, live }) => 
   const last = step(page, /^Report, version 2/);
   await expect(last.getByText('["no label"]', { exact: true })).toBeVisible();
   await expect(last.getByText('not json {', { exact: true })).toBeVisible();
+});
+
+test('D6: the work of others that a merge takes out is named, file by file, or unknown', async ({ page, live }) => {
+  const review = { file: '/made/up/review.md', verdict: 'no finding' };
+  await show(page, live, (registry) => {
+    fullRun(registry);
+    live.registry.exec(`UPDATE integration SET evidence = '${JSON.stringify({ review, undone: ['shears.mjs', 'ladder.mjs'] })}'
+        WHERE state = 'integrated';
+      UPDATE integration SET evidence = '${JSON.stringify({ review, tests: { files: [], ran: 0 }, undone: ['unknown'] })}'
+        WHERE state = 'refused'`);
+  });
+  const [unknown, named] = [steps(page).nth(4), steps(page).nth(5)];
+  await expect(named.locator('dt')).toContainText(['Review', 'Review file', 'Work of others taken out', 'Tests']);
+  const undone = (one: typeof named) => one.locator('dl div').filter({ hasText: 'Work of others taken out' }).locator('dd code');
+  await expect(undone(named)).toHaveText(['shears.mjs', 'ladder.mjs']);
+  await expect(undone(unknown)).toHaveText(['unknown']);
+  await expect(named.locator('pre')).toHaveCount(0);
+  // An empty list is another shape: the whole evidence is shown as it is.
+  const empty = JSON.stringify({ review, undone: [] });
+  live.registry.exec(`UPDATE integration SET evidence = '${empty}' WHERE state = 'integrated'`);
+  await expect(named.locator('pre')).toHaveText(empty);
+  await expect(named.getByText('Work of others taken out')).toHaveCount(0);
 });
 
 test('D3: a text that holds HTML stays text', async ({ page, live }) => {
@@ -262,7 +284,11 @@ test('D4: an answer that comes late does not replace a newer one, and a run is n
   await page.route('**/api/runs/*', async (route) => {
     if (!hold) return route.continue();
     hold = false;
-    const response = await route.fetch();
+    // Without the value of the page: a whole answer, with the run as it is now, and not a 304.
+    const headers = route.request().headers();
+    delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    expect(response.status()).toBe(200);
     held.push(() => route.fulfill({ response }));
   });
   await show(page, live, (registry) => {
@@ -285,6 +311,133 @@ test('D4: an answer that comes late does not replace a newer one, and a run is n
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('S3');
   live.server().kill('SIGCONT');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('S3 MULCH', { timeout: 10_000 });
+});
+
+/** Another address, on the same page. */
+const go = (page: Page, address: string) =>
+  page.evaluate((path) => { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')); }, `/sessions/${address}`);
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+/** The run S2, and a second one, S3. */
+function twoRuns(registry: unknown) {
+  liveRun(registry);
+  addPlan(registry, 2, 'mulching');
+  addSession(registry, 'S3', { name: 'MULCH' });
+  addRun(registry, 'S3', 2);
+}
+const UNREADABLE = { status: 503, json: { status: 'unreadable' } };
+const NOT_READ = 'The run cannot be read now: what follows is from an earlier read.';
+
+test('D6: with nothing changed, the run is asked at each message and answered 304, and nothing moves; a change shows', async ({ page, live }) => {
+  const seen = answersOf(page, '/api/runs/');
+  await listen(page);
+  await show(page, live, fullRun);
+  await twoUnchanged(page, seen);
+  await read(page, live, 'task-check');
+  expect(seen.at(-1)!.etag).not.toBe(seen[0].etag);
+});
+
+test('D6: from one run to another, the value of the first is not sent', async ({ page, live }) => {
+  const seen = answersOf(page, '/api/runs/');
+  await show(page, live, twoRuns);
+  await expect.poll(() => seen.some((one) => one.status === 304), { timeout: 10_000 }).toBe(true);
+  for (const [address, name] of [['S3', 'MULCH'], ['S2', 'RUN-S2']]) {
+    const from = seen.length;
+    await go(page, address);
+    await expect(heading(page)).toHaveText(`${address} ${name}`);
+    const first = () => seen.slice(from).find((one) => one.path === `/api/runs/${address}`);
+    await expect.poll(first).toMatchObject({ sent: undefined, status: 200 });
+  }
+});
+
+test('D6: after a 503, the value of the run still shown is sent, and a 304 takes "cannot be read now" away', async ({ page, live }) => {
+  let failing = false;
+  await page.route('**/api/runs/*', (route) => (failing ? route.fulfill(UNREADABLE) : route.continue()));
+  const seen = answersOf(page, '/api/runs/');
+  await show(page, live, liveRun);
+  await expect.poll(() => seen.some((one) => one.status === 304), { timeout: 10_000 }).toBe(true);
+  failing = true;
+  await expect(page.locator('#content')).toContainText(NOT_READ, { timeout: 10_000 });
+  const from = seen.length;
+  failing = false;
+  await expect(page.locator('#content')).not.toContainText(NOT_READ, { timeout: 10_000 });
+  await expect(steps(page).first()).toBeVisible();
+  expect(seen.slice(from).find((one) => one.status !== 503)).toMatchObject({ sent: seen[0].etag, status: 304 });
+});
+
+test('D6: from a run to another one that cannot be read, then back, the first one is read whole again', async ({ page, live }) => {
+  await page.route('**/api/runs/S3', (route) => route.fulfill(UNREADABLE));
+  const seen = answersOf(page, '/api/runs/');
+  await show(page, live, twoRuns);
+  await expect.poll(() => seen.some((one) => one.status === 304), { timeout: 10_000 }).toBe(true);
+  await go(page, 'S3');
+  await expect(page.locator('#content')).toContainText('Unknown: the run has not been read.');
+  await expect.poll(() => seen.some((one) => one.path === '/api/runs/S3')).toBe(true);
+  const from = seen.length;
+  await go(page, 'S2');
+  await expect(heading(page)).toHaveText('S2 RUN-S2');
+  expect(seen.slice(from).find((one) => one.path === '/api/runs/S2')).toMatchObject({ sent: undefined, status: 200 });
+});
+
+for (const first of ['S3', 'S2']) {
+  test(`D6: from a run to another one and back before it has answered, ${first} answers first: the first run is shown`, async ({ page, live }) => {
+    let hold = false;
+    const held: Route[] = [];
+    await page.route('**/api/runs/*', (route) => {
+      if (!hold) return route.continue();
+      held.push(route);
+    });
+    await show(page, live, twoRuns);
+    // The next read sends the value of what is shown.
+    hold = true;
+    await go(page, 'S3');
+    const read = (address: string) => held.find((route) => route.request().url().endsWith(address));
+    await expect.poll(() => read('S3')).toBeTruthy();
+    const before = held.length;
+    await go(page, 'S2');
+    // That one: a message of the feed may have had the other run read once more.
+    const again = () => held.slice(before).find((route) => route.request().url().endsWith('S2'));
+    await expect.poll(again).toBeTruthy();
+    const back = again()!;
+    expect(back.request().headers()['if-none-match']).toBeTruthy();
+    // Suspended once both answers are there: no later read may put the page right.
+    const answers = { S3: await read('S3')!.fetch(), S2: await back.fetch() };
+    expect(answers.S2.status()).toBe(304);
+    live.server().kill('SIGSTOP');
+    const release = { S3: () => read('S3')!.fulfill({ response: answers.S3 }), S2: () => back.fulfill({ response: answers.S2 }) };
+    if (first === 'S3') {
+      await release.S3();
+      // The page holds the other run by now.
+      await expect(page.locator('#content')).toContainText('Unknown: the run has not been read.');
+      await release.S2();
+    } else {
+      await release.S2();
+      await release.S3();
+    }
+    await page.waitForTimeout(500);
+    await expect(heading(page)).toHaveText('S2 RUN-S2');
+    await expect(steps(page).first()).toBeVisible();
+  });
+}
+
+test('D6: a 304 that comes after the answer to a later read changes nothing', async ({ page, live }) => {
+  const held: (() => Promise<void>)[] = [];
+  let hold = false;
+  await page.route('**/api/runs/*', async (route) => {
+    if (!hold) return route.continue();
+    hold = false;
+    const response = await route.fetch();
+    expect(response.status()).toBe(304);
+    held.push(() => route.fulfill({ response }));
+  });
+  await show(page, live, liveRun);
+  hold = true;
+  await expect.poll(() => held.length, { timeout: 10_000 }).toBe(1);
+  await read(page, live, 'task-check');
+  // Suspended: no later read may put the page right again.
+  live.server().kill('SIGSTOP');
+  await held.pop()!();
+  await page.waitForTimeout(500);
+  expect(await page.locator('#content').textContent()).toContain('task-check');
 });
 
 const UNANSWERED = 'The server does not answer the read of this run: close some other tabs of the console.';
@@ -331,6 +484,25 @@ test('D4: a read without an answer is given up and said, before and after a firs
   reads.on = false;
   addEvent(live.registry, T, 'S2', 'integrate');
   await expect(content).not.toContainText(UNANSWERED, { timeout: 10_000 });
+});
+
+test('D3: a 304 takes "The server does not answer the read" away', async ({ page, live }) => {
+  const reads = await holding(page);
+  const seen = answersOf(page, '/api/runs/');
+  await arrive(page, live);
+  const content = page.locator('#content');
+  await expect.poll(() => seen.some((one) => one.status === 200)).toBe(true);
+  reads.on = true;
+  await expect.poll(() => reads.held, { timeout: 10_000 }).toBeGreaterThan(0);
+  await page.clock.fastForward(10_000);
+  await expect(content).toContainText(UNANSWERED, { timeout: 10_000 });
+  const from = seen.length;
+  reads.on = false;
+  await expect.poll(() => seen.slice(from).some((one) => one.status === 304), { timeout: 20_000 }).toBe(true);
+  // At one moment: a page that is disconnected for a while, as when its clock is moved on, does not say the words either.
+  await expect.poll(() => page.evaluate((words) => document.querySelector('jc-connection [data-state-pill]')!.textContent!.includes('Live')
+    && !document.querySelector('#content')!.textContent!.includes(words), UNANSWERED), { timeout: 10_000 }).toBe(true);
+  expect(seen.slice(from).map((one) => one.status)).toEqual(seen.slice(from).map(() => 304));
 });
 
 test('D4: a read given up after a later answer says nothing', async ({ page, live }) => {
@@ -389,17 +561,22 @@ function longReport(registry: any) {
   registry.exec(`UPDATE report SET fields = '${fields}' WHERE version = 2`);
 }
 const report = (page: Page) => page.locator('#report');
-/** The last report is at the top of the window, right under the bar. */
+/** The last report is at the top of the window, right under the line of the connection. */
 async function onReport(page: Page) {
   await expect(report(page)).toContainText('Report, version 2');
-  const gap = async () => (await report(page).boundingBox())!.y - (await barBox(page)).bottom;
+  const gap = async () => {
+    const line = (await page.locator('jc-connection').boundingBox())!;
+    return (await report(page).boundingBox())!.y - line.y - line.height;
+  };
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
-  expect(await gap()).toBeLessThan(40);
+  // Under 60: the report may be placed while the line, then Connecting, is taller.
+  expect(await gap()).toBeLessThan(60);
 }
 
-for (const size of SIZES) {
-  test(`D5: #report opens on the last report, clear of the bar, on a load and a reload, at ${size.width}`, async ({ page, live }) => {
-    await page.setViewportSize({ width: size.width, height: 500 });
+const ANCHOR_WIDTHS = [360, 800, 1440];
+for (const width of ANCHOR_WIDTHS) {
+  test(`D5: #report opens on the last report, clear of the line, on a load and a reload, at ${width}`, async ({ page, live }) => {
+    await page.setViewportSize({ width, height: 500 });
     await show(page, live, longReport, '#report');
     await onReport(page);
     await page.reload();
@@ -407,21 +584,36 @@ for (const size of SIZES) {
   });
 }
 
-test('D5: from the link of /sessions, also after going back; a later read does not scroll again', async ({ page, live }) => {
-  await page.setViewportSize({ width: 800, height: 500 });
-  empty(live.registry);
-  longReport(live.registry);
-  await open(page, `${live.url}/sessions`, 'dark');
-  await page.getByRole('link', { name: 'open points' }).click();
-  await expect(page).toHaveURL(/\/sessions\/S2#report$/);
+for (const width of ANCHOR_WIDTHS) {
+  test(`D5: from the link of /sessions, also after going back, at ${width}; a later read does not scroll again`, async ({ page, live }) => {
+    await page.setViewportSize({ width, height: 500 });
+    empty(live.registry);
+    longReport(live.registry);
+    await open(page, `${live.url}/sessions`, 'dark');
+    await page.getByRole('link', { name: 'open points' }).click();
+    await expect(page).toHaveURL(/\/sessions\/S2#report$/);
+    await onReport(page);
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sessions');
+    await page.goForward();
+    await onReport(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    await read(page, live, 'task-check');
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+}
+
+test('the anchor reached again once the server has stopped stops under the line, which is taller', async ({ page, live }) => {
+  await page.setViewportSize({ width: 360, height: 500 });
+  await show(page, live, longReport, '#report');
   await onReport(page);
-  await page.goBack();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sessions');
-  await page.goForward();
-  await onReport(page);
+  await live.stop();
+  await expect(connection(page)).toContainText('Disconnected');
+  await page.evaluate(() => { location.hash = 'G1'; });
+  await expect(page).toHaveURL(/#G1$/);
   await page.evaluate(() => scrollTo(0, 0));
-  await read(page, live, 'task-check');
-  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.evaluate(() => { location.hash = 'report'; });
+  await onReport(page);
 });
 
 /** Both runs of D6, with texts that do not break by themselves. */

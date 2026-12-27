@@ -1,27 +1,44 @@
 // `/sessions/<address>`: one run, from its go to its closure, as docs/live-views.md says. It is read again at each message of
 // the feed, and only what differs is written: what the reader has opened, their focus and their place stay.
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, afterRenderEffect, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, Injectable, afterRenderEffect, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { markOf } from '../concepts/marks';
 import { ConnectionLine } from '../live/connection-line';
 import { useFeed } from '../live/feed';
 import { PAYERS, handoverSaying } from '../live/party';
+import { QuestionText } from '../live/question';
 import { readAnomalies, readEvidence, readFields, readResults, reportKey, sinceStepAbove } from '../live/run';
 import { apart, time } from '../live/time';
 import type { RunAnswer, RunDetail } from '../live/types';
+import { PlanName } from '../plans/plan-name';
 import { StatePill } from '../ui/state-pill';
+
+// The states of an integration whose commit is on the trunk, or was: what it says of the yes is then the record of it.
+const LANDED = ['integrated', 'pushed', 'reverted'];
 
 // A browser holds six connections to a server, one for each open tab of the console: a read may wait for ever for a free one.
 const READ_LIMIT = 10_000;
 
-/** The last answer for `address`: `run` is kept when a later read fails. `movedTo`: the session that has the run now. */
-interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 'failed' | null; movedTo?: string }
+/**
+ * The last answer for `address`: `run` is kept when a later read fails, with `etag`, its value for the server.
+ * `movedTo`: the session that has the run now.
+ */
+interface Answer { address: string; run: RunDetail | null; etag?: string | null; problem: 'missing' | 'failed' | null; movedTo?: string }
+
+/**
+ * The last answer that a page of a run has shown, for Back from a page that its header or a gate leads to: the run is there at
+ * once, and so is the place of the reader.
+ */
+@Injectable({ providedIn: 'root' })
+class LastRun {
+  answer: Answer = { address: '', run: null, problem: null };
+}
 
 @Component({
   selector: 'jc-run-page',
-  imports: [ConnectionLine, NgTemplateOutlet, RouterLink, StatePill],
+  imports: [ConnectionLine, NgTemplateOutlet, PlanName, QuestionText, RouterLink, StatePill],
   template: `
     <h1>{{ address() }} {{ view()?.run?.name }}</h1>
     <jc-connection />
@@ -39,13 +56,24 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
       @if (shown().problem) {<p>The run cannot be read now: what follows is from an earlier read.</p>}
       <div class="panel">
         <p class="state">
-          <ng-container *ngTemplateOutlet="pill; context: { $implicit: session(run.observed ?? run.stored) }" />
-          @if (run.observed) {<span>(stored: {{ run.stored }})</span>}
+          <ng-container *ngTemplateOutlet="pill; context: {
+            $implicit: run.acceptance?.waiting ? mark('run.waits-for-yes', '') : session(run.shown) }" />
+          @if (run.shown !== run.stored) {<span>({{ run.stored }} in the registry)</span>}
         </p>
+        @if (run.acceptance?.accepted; as yes) {
+          <p>Accepted by you: <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" />. No merge of it is recorded yet.</p>
+        }
+        @if (run.acceptance?.unread) {
+          <p>Whether your yes still holds cannot be told: git cannot read the worktree of the run, or its plan on the trunk.</p>
+        }
         <dl>
-          <div><dt>Plan</dt><dd>{{ run.plan.name }}</dd></div>
+          <div><dt>Plan</dt><dd><jc-plan-name [name]="run.plan.name" [address]="run.address" /></dd></div>
+          @if (run.noGo) {
+            <div><dt>Plan state</dt><dd><ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('plan.no-go', 'no go') }" /></dd></div>
+          }
           <div><dt>Plan file</dt><dd><code>{{ run.plan.path }}</code></dd></div>
           <div><dt>Revision</dt><dd><code>{{ run.revision }}</code></dd></div>
+          @if (run.level) {<div><dt>Level asked for</dt><dd>{{ run.level }}</dd></div>}
           <div><dt>Version</dt><dd><code>{{ run.version }}</code></dd></div>
           <div><dt>Run</dt><dd>{{ run.live ? 'live' : 'over' }}</dd></div>
           <div><dt>Attempt</dt><dd>{{ run.attempt }}</dd></div>
@@ -54,6 +82,7 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
           @if (run.interactive) {<div><dt>Interactive</dt><dd>yes</dd></div>}
           @if (run.former.length) {<div><dt>Relieved before</dt><dd>{{ run.former.join(', then ') }}</dd></div>}
         </dl>
+        @if (run.noGo?.decided === false) {<p>Nothing of this run goes on without a new go of its plan.</p>}
         @if (run.handover; as handover) {<p>{{ handoverSaying(run.address, handover) }}</p>}
         @if (run.former.length) {
           <p>This run has gone from one session to the next. The worktree and the branch keep the name of the first one, {{ run.former[0] }}.</p>
@@ -99,7 +128,7 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
           } @else {<pre>{{ run.task.results }}</pre>}
         </li>
         @for (one of run.gates; track one.gate) {
-          <li class="panel">
+          <li class="panel" [attr.id]="one.gate">
             <h3>Gate {{ one.gate }}{{ of(run, one.session) }}</h3>
             <ng-container *ngTemplateOutlet="gate; context: { $implicit: one, after: view.since[one.gate] }" />
           </li>
@@ -108,7 +137,8 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
         }
         @for (one of view.integrations; track $index) {
           <li class="panel">
-            <h3>Integration <ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('integration.' + one.state, one.state) }" /></h3>
+            <h3>Integration <ng-container *ngTemplateOutlet="pill; context: {
+              $implicit: one.unaccepted ? mark('run.not-accepted', '') : mark('integration.' + one.state, one.state) }" /></h3>
             <ng-container *ngTemplateOutlet="when; context: { $implicit: 'Asked', at: one.at, after: view.since['integration ' + $index] }" />
             <dl>
               <div><dt>Head</dt><dd><code>{{ one.head }}</code></dd></div>
@@ -116,17 +146,30 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
               <div><dt>Merge</dt><dd><code>{{ one.merge ?? 'none' }}</code></dd></div>
             </dl>
             <h4>Evidence</h4>
+            @if (one.unaccepted) {<p>Not a failure: this plan is merged only with your yes to the very commit that lands.</p>}
+            @if (one.accepted; as yes) {
+              @if (one.landed || run.acceptance?.accepted === yes) {
+                <p>Accepted by you: <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" /></p>
+              } @else {
+                <p>Your yes in <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" />, given when this merge
+                  was prepared, is not confirmed to hold any more.</p>
+              }
+            }
             @if (one.read; as read) {
               <dl>
                 @if ('code' in read) {
-                  <div><dt>Refused</dt><dd><code>{{ read.code }}</code></dd></div>
+                  <div><dt>{{ one.unaccepted ? 'Code' : 'Refused' }}</dt><dd><code>{{ read.code }}</code></dd></div>
                   <div><dt>Reason</dt><dd class="text">{{ read.reason }}</dd></div>
                 } @else {
                   <div><dt>Review</dt><dd>{{ read.review.verdict }}</dd></div>
                   <div><dt>Review file</dt><dd><code>{{ read.review.file }}</code></dd></div>
+                  @if (read.undone; as undone) {
+                    <div><dt>Work of others taken out</dt><dd>@for (file of undone; track $index) {<code>{{ file }}</code>}</dd></div>
+                  }
                   @if (read.tests; as tests) {
                     <div><dt>Tests run</dt><dd>{{ tests.ran }}</dd></div>
                     <div><dt>Test files</dt><dd>@for (file of tests.files; track $index) {<code>{{ file }}</code>} @empty {none}</dd></div>
+                    @if (tests.criterion) {<div><dt>Criterion</dt><dd>green on the merge too</dd></div>}
                   } @else {<div><dt>Tests</dt><dd>none</dd></div>}
                 }
               </dl>
@@ -175,7 +218,7 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
           <summary>The last {{ run.events.length }}, the latest first</summary>
           <ul>
             @for (event of run.events; track event.at + ' ' + event.actor + ' ' + event.act + ' ' + event.object) {
-              <li><span class="when">{{ at(event.at) }}</span> {{ event.actor }} <code>{{ event.act }}</code> {{ event.object }}</li>
+              <li><span class="when">{{ at(event.at, true) }}</span> {{ event.actor }} <code>{{ event.act }}</code> {{ event.object }}</li>
             }
           </ul>
         </details>
@@ -185,6 +228,8 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
     }
 
     <ng-template #pill let-mark><span jcStatePill [glyph]="mark[0]" [tone]="mark[1]" [word]="mark[2]"></span></ng-template>
+    <!-- A gate by its number: a link when the page has it. -->
+    <ng-template #ref let-name let-run="run">@if (hasGate(run, name)) {<a [routerLink]="['/sessions', address()]" [fragment]="name">{{ name }}</a>} @else {<span>{{ name }}</span>}</ng-template>
     <ng-template #when let-label let-time="at" let-after="after">
       @if (time !== null) {<p class="when">{{ label }}: {{ at(time) }}{{ after === undefined ? '' : ', ' + apart(after) }}</p>}
     </ng-template>
@@ -194,8 +239,11 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
       <dl>
         <div><dt>Gate</dt><dd>{{ one.gate }}, {{ one.type }}</dd></div>
         <div><dt>State</dt><dd><ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('gate.' + one.state, one.state) }" /></dd></div>
-        <div><dt>Question</dt><dd class="text">{{ one.question || 'none' }}</dd></div>
-        <div><dt>Answer</dt><dd class="text">{{ one.answer ?? 'none' }}</dd></div>
+        @if (one.commit) {<div><dt>Commit to try</dt><dd><code>{{ one.commit }}</code></dd></div>}
+        <div><dt>Question</dt><dd><jc-question [of]="one" [session]="one.session" /></dd></div>
+        @if (one.free) {
+          <div><dt>Your words</dt><dd><div class="quote"><p class="by">You wrote:</p><p class="text">{{ one.answer ?? 'none' }}</p></div></dd></div>
+        } @else {<div><dt>Answer</dt><dd class="text">{{ one.answer ?? 'none' }}</dd></div>}
         <div><dt>Note</dt><dd class="text">{{ one.note ?? 'none' }}</dd></div>
       </dl>
     </ng-template>
@@ -218,8 +266,8 @@ interface Answer { address: string; run: RunDetail | null; problem: 'missing' | 
     p, pre, dl, details { margin: .4rem 0 0; }
     details.panel { margin: 0; }
     summary { min-height: 1.5rem; cursor: pointer; }
-    dl div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0 .75rem; padding-block: .1rem; }
-    @media (width < 480px) { dl div { grid-template-columns: minmax(0, 1fr); padding-block: .2rem; } }
+    dl > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0 .75rem; padding-block: .1rem; }
+    @media (width < 480px) { dl > div { grid-template-columns: minmax(0, 1fr); padding-block: .2rem; } }
     dt, .when { color: var(--text-muted); font-size: var(--fs-s); }
     dd { margin: 0; }
     dd code + code { display: block; }
@@ -234,7 +282,8 @@ export class RunPage {
   protected readonly feed = useFeed();
   private readonly params = toSignal(inject(ActivatedRoute).paramMap, { requireSync: true });
   protected readonly address = computed(() => this.params().get('address')!);
-  private readonly answer = signal<Answer>({ address: '', run: null, problem: null });
+  private readonly last = inject(LastRun);
+  private readonly answer = signal<Answer>(this.last.answer);
   protected readonly shown = computed((): Answer =>
     this.answer().address === this.address() ? this.answer() : { address: this.address(), run: null, problem: null });
   protected readonly view = computed(() => {
@@ -243,7 +292,13 @@ export class RunPage {
       run,
       since: sinceStepAbove(run),
       results: readResults(run.task.results),
-      integrations: run.integrations.map((one) => ({ ...one, read: readEvidence(one.evidence) })),
+      integrations: run.integrations.map((one) => {
+        const read = readEvidence(one.evidence);
+        return {
+          ...one, read, landed: LANDED.includes(one.state), accepted: read && 'review' in read ? read.accepted : undefined,
+          unaccepted: one.state === 'refused' && read !== null && 'code' in read && read.code === 'not-accepted',
+        };
+      }),
       reports: run.reports.map((one, index) => {
         const last = index === run.reports.length - 1;
         const key = reportKey(one);
@@ -284,18 +339,26 @@ export class RunPage {
 
   private async read(address: string): Promise<void> {
     const turn = ++this.asked;
+    // What the page holds for this address now: a 304 says that it is still so, whatever the page holds by then.
+    const held = this.shown();
     let run: RunDetail | null = null;
+    let etag: string | null | undefined;
     let movedTo: string | undefined;
     let problem: Answer['problem'] = null;
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(), READ_LIMIT);
     try {
-      const response = await fetch(`/api/runs/${encodeURIComponent(address)}`, { signal: limit.signal });
+      const headers: HeadersInit = held.etag ? { 'if-none-match': held.etag } : {};
+      const response = await fetch(`/api/runs/${encodeURIComponent(address)}`, { headers, signal: limit.signal });
       this.unanswered.set(null);
-      if (response.ok) {
+      if (response.status === 304) ({ run, etag } = held);
+      else if (response.ok) {
         const answer: RunAnswer = await response.json();
         if ('movedTo' in answer) movedTo = answer.movedTo;
-        else run = answer;
+        else {
+          run = answer;
+          etag = response.headers.get('etag');
+        }
       } else if (response.status === 404) problem = 'missing';
       // A busy registry tells nothing: what was known stays.
       else if ((await response.json()).status === 'busy') return;
@@ -309,7 +372,12 @@ export class RunPage {
     }
     if (turn < this.answered) return;
     this.answered = turn;
-    this.answer.set(problem === 'failed' ? { ...this.shown(), problem } : { address, run, problem, movedTo });
+    this.last.answer = problem === 'failed' ? { ...this.shown(), problem } : { address, run, etag, problem, movedTo };
+    this.answer.set(this.last.answer);
+  }
+
+  protected hasGate(run: RunDetail, name: string): boolean {
+    return run.gates.some((one) => one.gate === name);
   }
 
   /** Whose a gate or a report is, once the run has had several sessions. */
@@ -327,7 +395,7 @@ export class RunPage {
     return [glyph, tone, tone === 'unknown' ? word : word[0].toUpperCase() + word.slice(1)];
   }
 
-  protected at(at: number): string {
-    return time(at, this.feed.now());
+  protected at(at: number, seconds?: boolean): string {
+    return time(at, this.feed.now(), seconds);
   }
 }

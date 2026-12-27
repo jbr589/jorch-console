@@ -21,10 +21,10 @@ const repository = (): Repo => makeRepo(t);
 
 const group = (page: Page, name: string) => page.getByRole('region', { name: new RegExp(`^${name}:`) });
 const heading = (page: Page, name: string) => group(page, name).getByRole('heading', { level: 2 });
-const entries = (page: Page, name: string) => group(page, name).getByRole('listitem');
+const entries = (page: Page, name: string) => group(page, name).locator(':scope > ul > li');
 const entry = (page: Page, name: string, text: string) => entries(page, name).filter({ hasText: text });
 const names = (page: Page) => group(page, 'Queue').getByRole('heading', { level: 3 });
-const slots = (page: Page) => group(page, 'Running').locator('.slots');
+const slots = (page: Page) => group(page, 'Working').locator('.slots');
 const config = (live: Live, text: string) => writeFileSync(join(live.registry.dir, 'config.json'), text);
 
 async function show(page: Page, live: Live, write: (registry: any) => void, theme: 'dark' | 'light' = 'dark') {
@@ -46,11 +46,11 @@ function queue(registry: any, repo: Repo, id: number, name: string, requires = '
   addQueued(registry, id, name, { repo: repo.dir, revision: repo.plan(name, requires) });
 }
 
-test('D1: the first line of Running says the slots, with no run, more runs than slots, and any setting', async ({ page, live }) => {
+test('D1: the first line under Working says the slots, with no run, more runs than slots, and any setting', async ({ page, live }) => {
   await show(page, live, () => {});
   await expect(slots(page)).toHaveText('Slots: 0 of 3');
   // Before the list of the runs.
-  expect(await group(page, 'Running').evaluate((section) => section.querySelector('h2 ~ *')!.className)).toBe('slots');
+  expect(await group(page, 'Working').evaluate((section) => section.querySelector('.head ~ *')!.className)).toBe('slots');
   run(live.registry, 2, { process: dead() });
   run(live.registry, 3, { state: 'reported' });
   run(live.registry, 4);
@@ -73,67 +73,79 @@ test('D2: three live runs, one at work, one at a gate and one dead, each in its 
     run(registry, 4, { process: dead() });
     addReport(registry, 'S2', 'done', 'none');
   });
-  const working = entry(page, 'Running', 'RUN-S2');
+  const working = entry(page, 'Working', 'RUN-S2');
   for (const text of ['▶active', 'Plan: plan-2', /Task: ▶running/, /Last report: version 1\s*✓done/]) await expect(working).toContainText(text);
-  const at = entry(page, 'Running', 'RUN-S3');
-  for (const text of ['◆waiting', 'Plan: plan-3', 'Last report: none']) await expect(at).toContainText(text);
+  const at = entry(page, 'At rest', 'RUN-S3');
+  for (const text of ['◆waiting', 'Plan: plan-3']) await expect(at).toContainText(text);
+  await expect(at).not.toContainText('Last report');
   await expect(entry(page, 'Stuck', 'RUN-S4')).toContainText('■Interrupted');
-  await expect(entry(page, 'Running', 'RUN-S4')).toHaveCount(0);
+  await expect(entry(page, 'Working', 'RUN-S4')).toHaveCount(0);
+  await expect(entry(page, 'At rest', 'RUN-S4')).toHaveCount(0);
   await expect(slots(page)).toHaveText('Slots: 3 of 3, held by S2 (plan-2), S3 (plan-3), S4 (plan-4)');
 });
 
-test('D3: the queue, between Running and Recently closed, in the order of the gos, with every field', async ({ page, live }) => {
-  const repo = repository();
-  await show(page, live, (registry) => {
-    queue(registry, repo, 1, 'sowing');
-    queue(registry, repo, 2, 'weeding', 'grafting, mulching');
-    queue(registry, repo, 3, 'pruning');
-    queue(registry, repo, 4, 'staking');
-    addPlan(registry, 5, 'grafting', { repo: repo.dir, state: 'running' });
-    repo.plan('pruning', 'sowing');
-    repo.git('rm', '--quiet', 'docs/plans/staking.md');
-    repo.commit();
-    addQueued(registry, 6, 'liming', { repo: '/made/up/pear', revision: 'a1' });
+// Before schema 6, a folder that is not there makes a plan unreadable, and a new go may take `jorch start`.
+test.describe('on schema 5', () => {
+  test.use({ schema: 5 });
+
+  test('D3: the queue, between At rest and Recently closed, in the order of the gos, with every field', async ({ page, live }) => {
+    const repo = repository();
+    await show(page, live, (registry) => {
+      queue(registry, repo, 1, 'sowing');
+      queue(registry, repo, 2, 'weeding', 'grafting, mulching');
+      queue(registry, repo, 3, 'pruning');
+      queue(registry, repo, 4, 'staking');
+      addPlan(registry, 5, 'grafting', { repo: repo.dir, state: 'running' });
+      repo.plan('pruning', 'sowing');
+      repo.git('rm', '--quiet', 'docs/plans/staking.md');
+      repo.commit();
+      addQueued(registry, 6, 'liming', { repo: '/made/up/pear', revision: 'a1' });
+    });
+    await expect(page.locator('#content h2')).toHaveText([/^Waiting/, /^Stuck/, /^Working/, /^At rest/, 'Queue: 5', /^Recently closed/]);
+    await expect(names(page)).toHaveText([/^sowing/, /^weeding/, /^pruning/, /^staking/, /^liming/]);
+    const lines = async (name: string) => (await entry(page, 'Queue', `docs/plans/${name}.md`).locator('h3, p').allInnerTexts())
+      .map((line) => line.replace(/\s+/g, ' ').replace(/Go given: \d.* ago\./, 'Go given.'));
+    const fields = (name: string, pill: string, waits: string, ...more: string[]) =>
+      [`${name} ${pill}`, `File: docs/plans/${name}.md`, `Repository: ${repo.dir}`, 'Go given.', waits, ...more];
+    expect(await lines('sowing')).toEqual(fields('sowing', '↑ Can start', 'Waits for: nothing, it can start. Next: the orchestrator.'));
+    expect(await lines('weeding')).toEqual(fields('weeding', '… Waits for a plan', 'Waits for: another plan. Next: nobody.',
+      'Prerequisite grafting: ▶ running', 'Prerequisite mulching: no go asked'));
+    expect(await lines('pruning')).toEqual(fields('pruning', '◆ Waits for you', 'Waits for: a new go, since its file has changed. Next: you.'));
+    expect(await lines('staking')).toEqual(fields('staking', '◆ Waits for you', 'Waits for: a new go, since its file has changed. Next: you.',
+      'What is wrong: there is no docs/plans/staking.md on dev, or no branch dev.'));
+    await expect(entry(page, 'Queue', 'liming')).toContainText('◆Waits for you');
+    await expect(entry(page, 'Queue', 'liming')).toContainText('Waits for: git, to read its file. Next: you.');
+    await expect(entry(page, 'Queue', 'liming')).toContainText('What is wrong: git finds no repository that it can read at /made/up/pear.');
+    await expect(group(page, 'Queue').getByRole('link')).toHaveCount(0);
   });
-  await expect(page.locator('#content h2')).toHaveText([/^Waiting/, /^Stuck/, /^Running/, 'Queue: 5', /^Recently closed/]);
-  await expect(names(page)).toHaveText([/^sowing/, /^weeding/, /^pruning/, /^staking/, /^liming/]);
-  const lines = async (name: string) => (await entry(page, 'Queue', `docs/plans/${name}.md`).locator('h3, p').allInnerTexts())
-    .map((line) => line.replace(/\s+/g, ' ').replace(/Go given: \d.* ago\./, 'Go given.'));
-  const fields = (name: string, pill: string, waits: string, ...more: string[]) =>
-    [`${name} ${pill}`, `File: docs/plans/${name}.md`, `Repository: ${repo.dir}`, 'Go given.', waits, ...more];
-  expect(await lines('sowing')).toEqual(fields('sowing', '↑ Can start', 'Waits for: nothing, it can start. Next: the orchestrator.'));
-  expect(await lines('weeding')).toEqual(fields('weeding', '… Waits for a plan', 'Waits for: another plan. Next: nobody.',
-    'Prerequisite grafting: ▶ running', 'Prerequisite mulching: no go asked'));
-  expect(await lines('pruning')).toEqual(fields('pruning', '◆ Waits for you', 'Waits for: a new go, since its file has changed. Next: you.'));
-  expect(await lines('staking')).toEqual(fields('staking', '◆ Waits for you', 'Waits for: a new go, since its file has changed. Next: you.',
-    'What is wrong: there is no docs/plans/staking.md on dev, or no branch dev.'));
-  await expect(entry(page, 'Queue', 'liming')).toContainText('◆Waits for you');
-  await expect(entry(page, 'Queue', 'liming')).toContainText('Waits for: git, to read its file. Next: you.');
-  await expect(entry(page, 'Queue', 'liming')).toContainText('What is wrong: git finds no repository that it can read at /made/up/pear.');
-  await expect(group(page, 'Queue').getByRole('link')).toHaveCount(0);
 });
 
-test('D3: no free slot, then the setting that cannot be read', async ({ page, live }) => {
-  const repo = repository();
-  await show(page, live, (registry) => {
-    config(live, '{"slots":1}');
-    run(registry, 2);
-    queue(registry, repo, 1, 'pruning');
+// Before schema 6, a folder that is not there makes a plan unreadable, and a new go may take `jorch start`.
+test.describe('on schema 5', () => {
+  test.use({ schema: 5 });
+
+  test('D3: no free slot, then the setting that cannot be read', async ({ page, live }) => {
+    const repo = repository();
+    await show(page, live, (registry) => {
+      config(live, '{"slots":1}');
+      run(registry, 2);
+      queue(registry, repo, 1, 'pruning');
+    });
+    const one = entry(page, 'Queue', 'pruning');
+    await expect(one).toContainText('≡No free slot');
+    await expect(one).toContainText('Waits for: a free slot. Next: nobody.');
+    config(live, '{"slots":0}');
+    await expect(one).toContainText('◆Waits for you', { timeout: 10_000 });
+    await expect(one).toContainText('Waits for: the setting of the slots. Next: you.');
+    const waits = entries(page, 'Waiting for you');
+    await expect(waits).toHaveCount(1);
+    for (const text of ['The setting of the slots cannot be read', `File: ${join(live.registry.dir, 'config.json')}`,
+      'What is wrong: its "slots" is not a whole number above 0.', 'The orchestrator launches nothing until then.']) {
+      await expect(waits).toContainText(text);
+    }
+    await expect(page).toHaveTitle(`(1) ${TITLE}`);
+    await expect(page.getByRole('log').locator('p')).toHaveText(['Waiting for you: The setting of the slots cannot be read']);
   });
-  const one = entry(page, 'Queue', 'pruning');
-  await expect(one).toContainText('≡No free slot');
-  await expect(one).toContainText('Waits for: a free slot. Next: nobody.');
-  config(live, '{"slots":0}');
-  await expect(one).toContainText('◆Waits for you', { timeout: 10_000 });
-  await expect(one).toContainText('Waits for: the setting of the slots. Next: you.');
-  const waits = entries(page, 'Waiting for you');
-  await expect(waits).toHaveCount(1);
-  for (const text of ['The setting of the slots cannot be read', `File: ${join(live.registry.dir, 'config.json')}`,
-    'What is wrong: its "slots" is not a whole number above 0.', 'The orchestrator launches nothing until then.']) {
-    await expect(waits).toContainText(text);
-  }
-  await expect(page).toHaveTitle(`(1) ${TITLE}`);
-  await expect(page.getByRole('log').locator('p')).toHaveText(['Waiting for you: The setting of the slots cannot be read']);
 });
 
 test('D3: an empty queue says so', async ({ page, live }) => {
@@ -142,63 +154,69 @@ test('D3: an empty queue says so', async ({ page, live }) => {
   await expect(entries(page, 'Queue')).toHaveText('No plan waits in the queue.');
 });
 
-test('D4: what only the human can start waits for you, with what to do, and is counted and announced once', async ({ page, live }) => {
-  const [repo, pear] = [repository(), repository()];
-  await show(page, live, (registry) => {
-    queue(registry, repo, 1, 'pruning');
-    queue(registry, repo, 2, 'sowing', 'weeding');
-    addPlan(registry, 3, 'weeding', { repo: repo.dir, state: 'abandoned' });
-    queue(registry, pear, 4, 'pruning');
+// Before schema 6, a folder that is not there makes a plan unreadable, and a new go may take `jorch start`.
+test.describe('on schema 5', () => {
+  test.use({ schema: 5 });
+
+  test('D4: what only the human can start waits for you, with what to do, and is counted and announced once', async ({ page, live }) => {
+    const [repo, pear] = [repository(), repository()];
+    await show(page, live, (registry) => {
+      queue(registry, repo, 1, 'pruning');
+      queue(registry, repo, 2, 'sowing', 'weeding');
+      addPlan(registry, 3, 'weeding', { repo: repo.dir, state: 'abandoned' });
+      queue(registry, pear, 4, 'pruning');
+    });
+    const waits = entries(page, 'Waiting for you');
+    await expect(waits).toHaveText([/Plan sowing/]);
+    const said = page.getByRole('log').locator('p');
+    await expect(said).toHaveCount(0);
+    repo.plan('pruning', 'other');
+    pear.plan('pruning', 'other');
+    await expect(waits).toHaveCount(3, { timeout: 10_000 });
+    await expect(page).toHaveTitle(`(3) ${TITLE}`);
+    await expect(said).toHaveText([repo, pear].map(({ dir }) => `Waiting for you: Plan pruning of ${dir}: its file has changed`));
+
+    const sowing = entry(page, 'Waiting for you', 'Plan sowing: a prerequisite is abandoned');
+    for (const text of [`Repository: ${repo.dir}`, 'File: docs/plans/sowing.md', /Go given: \d.* ago\./,
+      'Abandoned, so never to be done: weeding.', 'take it out of the requires of the plan on the trunk, by a commit of yours, then have a new go asked.',
+      'have its go asked as it is, and answer “Not now”', 'You: the last orchestrator is on another repository.', 'and tell it: ask a new go for sowing.',
+      'The answer “Not now” withdraws the go already given.']) await expect(sowing).toContainText(text);
+    await expect(sowing).not.toContainText('jorch gate withdraw');
+    for (const { dir } of [repo, pear]) {
+      const one = entry(page, 'Waiting for you', `Repository: ${dir}`).filter({ hasText: 'its file has changed' });
+      await expect(one).toContainText('and tell it: ask a new go for pruning.');
+      await expect(one.locator('pre')).toHaveText(`jorch start ${dir} --permission-mode auto --replace`);
+      await expect(one).not.toContainText('jorch gate withdraw');
+    }
+
+    const withdraw = 'If it is gone for good, withdraw the go with this command. Look on Plans first';
+    pear.git('rm', '--quiet', 'docs/plans/pruning.md');
+    pear.commit();
+    const gone = entry(page, 'Waiting for you', `Repository: ${pear.dir}`);
+    await expect(gone).toContainText('What is wrong: there is no docs/plans/pruning.md on dev, or no branch dev.', { timeout: 10_000 });
+    for (const text of ['have the go asked with the new path of the file if it was moved, else put it back first', 'ask a new go', withdraw]) {
+      await expect(gone).toContainText(text);
+    }
+    await expect(gone.locator('pre').filter({ hasText: 'withdraw' })).toHaveText('jorch gate withdraw pruning');
+    renameSync(pear.dir, `${pear.dir}.away`);
+    t.after(() => renameSync(`${pear.dir}.away`, pear.dir));
+    await expect(gone).toContainText('Plan pruning: it cannot be read', { timeout: 10_000 });
+    await expect(gone).toContainText(`What is wrong: git finds no repository that it can read at ${pear.dir}.`);
+    await expect(gone).toContainText('You: end what stops the read.');
+    await expect(gone).toContainText(withdraw);
+    await expect(gone).not.toContainText('ask a new go');
+
+    // The gate of a new go takes the place of the entry of the plan, then its answer, until it is judged.
+    addGate(live.registry, 'S1', { plan: 2, type: 'go', subject: '', question: 'Go for sowing?' });
+    await expect(sowing).toHaveCount(0);
+    await expect(entry(page, 'Waiting for you', 'Go for sowing?')).toHaveCount(1);
+    live.registry.exec(`UPDATE gate SET tool_use = 'call-1' WHERE state = 'asked'`);
+    await expect(entry(page, 'Waiting for you', 'Go for sowing?')).toHaveCount(0);
+    await expect(sowing).toHaveCount(0);
+    await expect(entry(page, 'Queue', 'sowing')).toContainText('◆Waits for you');
+    await expect(entry(page, 'Queue', 'sowing')).toContainText('Next: you.');
+    await expect(waits).toHaveCount(2);
   });
-  const waits = entries(page, 'Waiting for you');
-  await expect(waits).toHaveText([/Plan sowing/]);
-  const said = page.getByRole('log').locator('p');
-  await expect(said).toHaveCount(0);
-  repo.plan('pruning', 'other');
-  pear.plan('pruning', 'other');
-  await expect(waits).toHaveCount(3, { timeout: 10_000 });
-  await expect(page).toHaveTitle(`(3) ${TITLE}`);
-  await expect(said).toHaveText([repo, pear].map(({ dir }) => `Waiting for you: Plan pruning of ${dir}: its file has changed`));
-
-  const sowing = entry(page, 'Waiting for you', 'Plan sowing: a prerequisite is abandoned');
-  for (const text of [`Repository: ${repo.dir}`, 'File: docs/plans/sowing.md', /Go given: \d.* ago\./,
-    'Abandoned, so never to be done: weeding.', 'take it out of the requires of the plan on the trunk, by a commit of yours, then have a new go asked.',
-    'have its go asked as it is, and answer “Not now”', `Have the orchestrator of ${repo.dir} ask a new go.`,
-    'The answer “Not now” withdraws the go already given.']) await expect(sowing).toContainText(text);
-  await expect(sowing).not.toContainText('jorch gate withdraw');
-  for (const { dir } of [repo, pear]) {
-    const one = entry(page, 'Waiting for you', `Repository: ${dir}`).filter({ hasText: 'its file has changed' });
-    await expect(one).toContainText('You: have a new go asked.');
-    await expect(one.locator('pre')).toHaveText(`jorch start ${dir} --permission-mode auto --replace`);
-    await expect(one).not.toContainText('jorch gate withdraw');
-  }
-
-  const withdraw = 'If it is gone for good, withdraw the go with jorch gate withdraw pruning, but look on Plans first';
-  pear.git('rm', '--quiet', 'docs/plans/pruning.md');
-  pear.commit();
-  const gone = entry(page, 'Waiting for you', `Repository: ${pear.dir}`);
-  await expect(gone).toContainText('What is wrong: there is no docs/plans/pruning.md on dev, or no branch dev.', { timeout: 10_000 });
-  for (const text of ['have the go asked with the new path of the file if it was moved, else put it back first', 'ask a new go', withdraw]) {
-    await expect(gone).toContainText(text);
-  }
-  renameSync(pear.dir, `${pear.dir}.away`);
-  t.after(() => renameSync(`${pear.dir}.away`, pear.dir));
-  await expect(gone).toContainText('Plan pruning: it cannot be read', { timeout: 10_000 });
-  await expect(gone).toContainText(`What is wrong: git finds no repository that it can read at ${pear.dir}.`);
-  await expect(gone).toContainText('You: end what stops the read.');
-  await expect(gone).toContainText(withdraw);
-  await expect(gone).not.toContainText('ask a new go');
-
-  // The gate of a new go takes the place of the entry of the plan, then its answer, until it is judged.
-  addGate(live.registry, 'S1', { plan: 2, type: 'go', subject: '', question: 'Go for sowing?' });
-  await expect(sowing).toHaveCount(0);
-  await expect(entry(page, 'Waiting for you', 'Go for sowing?')).toHaveCount(1);
-  live.registry.exec(`UPDATE gate SET tool_use = 'call-1' WHERE state = 'asked'`);
-  await expect(entry(page, 'Waiting for you', 'Go for sowing?')).toHaveCount(0);
-  await expect(sowing).toHaveCount(0);
-  await expect(entry(page, 'Queue', 'sowing')).toContainText('◆Waits for you');
-  await expect(entry(page, 'Queue', 'sowing')).toContainText('Next: you.');
-  await expect(waits).toHaveCount(2);
 });
 
 test('D5: a queued plan says when the last slot-free names it, and that it can start also without an orchestrator', async ({ page, live }) => {
@@ -270,7 +288,7 @@ test('D9: an update moves neither the focus, the scroll nor a selected text in t
     queue(registry, repo, 1, 'pruning');
     queue(registry, repo, 3, 'sowing');
   });
-  const link = group(page, 'Running').getByRole('link', { name: 'S2 RUN-S2' });
+  const link = group(page, 'Working').getByRole('link', { name: 'S2 RUN-S2' });
   await link.focus();
   const line = entry(page, 'Queue', 'sowing').getByText('docs/plans/sowing.md');
   await line.scrollIntoViewIfNeeded();
@@ -316,6 +334,7 @@ for (const theme of THEMES) {
       await show(page, live, (registry) => {
         run(registry, 2);
         run(registry, 3, { process: dead() });
+        registry.exec("UPDATE plan SET state = 'no go' WHERE id = 3");
         run(registry, 4);
         addGate(registry, 'S4', { plan: 4 });
         run(registry, 5);
@@ -330,7 +349,7 @@ for (const theme of THEMES) {
         addQueued(registry, 16, 'liming', { repo: `${temporary(t)}/${long}`, revision: 'a1' });
       }, theme);
       await expect(entries(page, 'Queue')).toHaveCount(5);
-      for (const name of ['Waiting for you', 'Stuck', 'Running', 'Recently closed']) await expect(heading(page, name)).not.toContainText(/: (0|unknown)$/);
+      for (const name of ['Waiting for you', 'Stuck', 'Working', 'At rest', 'Recently closed']) await expect(heading(page, name)).not.toContainText(/: (0|unknown)$/);
       const violations = (await new AxeBuilder({ page: page as never }).analyze()).violations
         .map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`);
       expect(violations).toEqual([]);

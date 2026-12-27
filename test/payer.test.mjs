@@ -104,8 +104,9 @@ test('command: the one that starts the orchestrator again has a place for the ke
   assert.deepEqual(entry(), { ...expected('S3'), former: 'S3' });
 });
 
+// Before schema 6, a new go is asked by an orchestrator of the repository of the plan alone.
 test('command: the same for the one of a plan that waits for a new go, with the orchestrator alive', (t) => {
-  const registry = makeRegistry(t);
+  const registry = makeRegistry(t, { schema: 5 });
   const repo = made.makeRepo(t);
   made.orchestrator(registry);
   made.addQueued(registry, 1, 'pruning', { repo: repo.dir, revision: repo.plan('pruning') });
@@ -114,6 +115,16 @@ test('command: the same for the one of a plan that waits for a new go, with the 
   assert.deepEqual(entry(), [['plan', null, `jorch start ${repo.dir} --permission-mode auto --replace`]]);
   pay(registry);
   assert.deepEqual(entry(), [['plan', 'S1', `jorch start ${repo.dir} --permission-mode auto ${PLACE} --replace`]]);
+});
+
+test('command: the same in the entry of a run that needs a new go, and no key is named without a command', (t) => {
+  const registry = makeRegistry(t, { schema: 5 });
+  made.interrupted(registry, { noGo: true });
+  pay(registry);
+  const entry = () => overview(t, registry).waiting.map((one) => [one.kind, one.keyed, one.command]);
+  assert.deepEqual(entry(), [['no-go', null, null]]);
+  registry.exec(`UPDATE plan SET repo = '/made/up/pear'`);
+  assert.deepEqual(entry(), [['no-go', 'S1', `jorch start /made/up/pear --permission-mode auto ${PLACE} --replace`]]);
 });
 
 const SITUATIONS = Object.keys(made).filter((name) => typeof made[name] === 'function' && !made.PARTS.includes(name));
@@ -162,8 +173,11 @@ async function serve(t, dir) {
 
 test('path: in no message of the feed, no answer, no error and no line of the server, whatever becomes of the registry', { timeout: 60_000 }, async (t) => {
   const registry = makeRegistry(t);
-  const repo = made.makeRepo(t);
+  const [repo, orchard] = [made.makeRepo(t), made.makeRepo(t)];
+  repo.commit();
+  orchard.commit();
   made.orchard(registry);
+  made.follow(registry, orchard);
   made.addSession(registry, 'S4', { type: 'talk', process: dead() });
   made.addQueued(registry, 7, 'grafting', { repo: repo.dir, revision: 'a1' });
   // jorch writes the path here too: the console reads the notices, and never their text.
@@ -212,7 +226,7 @@ test('path: in no message of the feed, no answer, no error and no line of the se
   await until(() => messages.includes(PLACE), 'the command');
   registry.exec('UPDATE meta SET schema = 9');
   await ask('other-schema');
-  registry.exec("UPDATE meta SET schema = 5; UPDATE session SET process = 'not json'");
+  registry.exec("UPDATE meta SET schema = 7; UPDATE session SET process = 'not json'");
   await ask('unreadable');
   registry.exec('UPDATE session SET process = NULL; ALTER TABLE session RENAME COLUMN key_file TO other');
   await ask('other-schema');

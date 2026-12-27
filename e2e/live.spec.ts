@@ -39,7 +39,7 @@ test('before the first message, the page says that it is connecting', async ({ p
   // Written so at build time, and so until the server answers.
   expect(await (await page.request.get(`${live.url}/sessions`)).text()).toContain('Connecting');
   let asked = false;
-  await page.route('**/api/overview', () => { asked = true; });
+  await page.route('**/api/overview?changes', () => { asked = true; });
   await page.goto(`${live.url}/sessions`);
   await expect.poll(() => asked).toBe(true);
   await expect(connection(page)).toHaveText('…Connecting');
@@ -57,24 +57,24 @@ test('each state of the registry says what to do, another schema with all the nu
   await open(page, `${live.url}/sessions`, 'dark');
 
   renameSync(registry.file, `${registry.file}.saved`);
-  await shows('No registry', /Last read: \d\d:\d\d:\d\d Start jorch on a repository, or .*JORCH_STATE_DIR.*\./);
+  await shows('No registry', /Last read: \d\d:\d\d:\d\d Folder read: \S+\. Start jorch on a repository, or .*JORCH_STATE_DIR.*\./);
   renameSync(`${registry.file}.saved`, registry.file);
   await isLive();
 
-  const numbers = (found: number | string) => `The registry has schema ${found} and the console reads schemas 2, 3, 4 and 5`;
-  for (const without of [1, 6]) {
+  const numbers = (found: number | string) => `The registry has schema ${found} and the console reads schemas 2, 3, 4, 5, 6 and 7`;
+  for (const without of [1, 8]) {
     registry.exec(`UPDATE meta SET schema = ${without}`);
     await shows('Other schema', new RegExp(`${numbers(without)}: update the one that is behind\\.`));
   }
-  registry.exec('UPDATE meta SET schema = 5');
+  registry.exec('UPDATE meta SET schema = 7');
   await isLive();
 
   // A number that the console reads, and a column of its lock is missing: neither side is behind.
-  for (const schema of [5, 4, 3, 2]) {
+  for (const schema of [7, 6, 5, 4, 3, 2]) {
     registry.exec(`UPDATE meta SET schema = ${schema}; ALTER TABLE notice RENAME COLUMN handled TO done`);
     await shows('Other schema', new RegExp(`Last read: \\d\\d:\\d\\d:\\d\\d ${numbers(schema)}, `
       + 'yet a table or a column is missing: update jorch or the console, or repair the registry\\.'));
-    registry.exec('UPDATE meta SET schema = 5; ALTER TABLE notice RENAME COLUMN done TO handled');
+    registry.exec('UPDATE meta SET schema = 7; ALTER TABLE notice RENAME COLUMN done TO handled');
     await isLive();
   }
 
@@ -94,12 +94,49 @@ test('each state of the registry says what to do, another schema with all the nu
     expect(now >= read).toBe(true);
   };
   await stays();
-  registry.exec(`INSERT INTO repo VALUES ('/made/up/pear', 'dev')`);
+  registry.exec(`INSERT INTO repo (path, trunk) VALUES ('/made/up/pear', 'dev')`);
   await isLive();
 
   registry.exec(`UPDATE session SET process = 'not json' WHERE address = 'S2'`);
   await shows('Unreadable registry', /Read the error in the terminal of the server/);
   await stays();
+});
+
+test('D6: under No registry every live page says which folder was read, and in no other state', async ({ page, live }) => {
+  const { registry } = live;
+  const said = `Folder read: ${registry.dir}. Start jorch`;
+  const paths = ['/sessions', '/sessions/S2', '/plans', '/ideas'];
+  const shows = async (state: string, folder: boolean) => {
+    for (const path of paths) {
+      await page.goto(live.url + path);
+      await expect(connection(page)).toContainText(state);
+      if (folder) await expect(line(page)).toContainText(said);
+      else await expect(line(page)).not.toContainText('Folder read');
+    }
+  };
+  await shows('Live', false);
+  renameSync(registry.file, `${registry.file}.saved`);
+  await shows('No registry', true);
+  // Once the server has stopped, the state is another one.
+  await live.stop();
+  await expect(connection(page)).toContainText('Disconnected');
+  await expect(line(page)).not.toContainText('Folder read');
+  renameSync(`${registry.file}.saved`, registry.file);
+  await live.start();
+  registry.exec('UPDATE meta SET schema = 1');
+  await shows('Other schema', false);
+});
+
+test.describe('with a folder of one long name, with no place to break', () => {
+  const name = 'quince'.repeat(20);
+  test.use({ absent: name });
+
+  test('D6: the folder takes more rows: nothing scrolls sideways', async ({ page, live }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${live.url}/sessions`);
+    await expect(line(page)).toContainText(`${name}. Start jorch`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
 });
 
 test('a server that stops is told, its last read kept; back on its port, the page is live without a reload', async ({ page, live }) => {
@@ -256,7 +293,22 @@ test('the page of the sessions is loaded on demand', async ({ page, live }) => {
   expect(await loaded()).toBe(true);
 });
 
-const GROUPS = ['Waiting for you', 'Stuck', 'Running', 'Queue', 'Recently closed'];
+test('the text of the concept pages is loaded on demand', async ({ page, live }) => {
+  const scripts: Promise<string>[] = [];
+  page.on('response', (response) => { if (response.request().resourceType() === 'script') scripts.push(response.text()); });
+  const loaded = async (sentence: string) => (await Promise.all(scripts)).some((code) => code.includes(sentence));
+  // Of `content/concepts/session.md`, in plain words: a script holds it as it is written.
+  const concept = 'You want borrowers to get an email before their loan ends.';
+  await open(page, `${live.url}/sessions`, 'dark');
+  // The scripts of this page are there and read.
+  expect(await loaded('such as a failed turn of a run, are not seen here.')).toBe(true);
+  expect(await loaded(concept)).toBe(false);
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Concepts' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('jorch concepts');
+  expect(await loaded(concept)).toBe(true);
+});
+
+const GROUPS = ['Waiting for you', 'Stuck', 'Working', 'At rest', 'Queue', 'Recently closed'];
 const UNREADABLE = 'Unknown: the registry cannot be read now.';
 /** The lists of the two pages that are not there, after a read. */
 async function cannotBeRead(page: Page, time: string) {
@@ -269,10 +321,14 @@ async function cannotBeRead(page: Page, time: string) {
   expect(await lastRead(page)).toBe(time);
 }
 
-/** Both live pages loaded, then `/sessions`, with the time of the last read that the server has told: it says no other. */
+/** The home of the concepts and both live pages loaded, then `/sessions`, with the time of the last read that the server has told: it says no other. */
 async function readThenSilent(page: Page, url: string, server: () => { kill: (signal: NodeJS.Signals) => void }) {
-  await open(page, `${url}/plans`, 'dark');
-  await page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Sessions' }).click();
+  // One load by address: a second one would lose what the tab has loaded.
+  await open(page, `${url}/`, 'dark');
+  const nav = page.getByRole('navigation', { name: 'Views' });
+  await nav.getByRole('link', { name: 'Plans' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plans');
+  await nav.getByRole('link', { name: 'Sessions' }).click();
   // The line is on `/plans` too: the code of `/sessions` is there once its heading is.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sessions');
   await expect(line(page)).toHaveText(LIVE);
@@ -290,7 +346,7 @@ test('a new server that finds a registry to recover leaves the time of the last 
   await cannotBeRead(page, read);
 });
 
-test('a reader who leaves the live pages and comes back once the server has stopped keeps the time of the last read', async ({ page, live }) => {
+test('a reader who leaves the live pages and comes back once the server has stopped finds the lists and the time of the last read', async ({ page, live }) => {
   const read = await readThenSilent(page, live.url, live.server);
   await live.stop();
   await expect(connection(page)).toContainText('Disconnected');
@@ -299,7 +355,14 @@ test('a reader who leaves the live pages and comes back once the server has stop
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('jorch concepts');
   await nav.getByRole('link', { name: 'Sessions' }).click();
   await expect(connection(page)).toContainText('Disconnected');
-  await cannotBeRead(page, read);
+  for (const name of GROUPS) {
+    await expect(page.getByRole('region', { name: new RegExp(`^${name}:`) }).getByRole('listitem'))
+      .toContainText([name === 'Working' ? 'S2 RUN-S2' : 'Unknown now: nothing was here at the last read.']);
+  }
+  expect(await lastRead(page)).toBe(read);
+  await nav.getByRole('link', { name: 'Plans' }).click();
+  await expect(page.locator('#content li')).toContainText(['pruning']);
+  expect(await lastRead(page)).toBe(read);
 });
 
 const NOT_LOADED = 'The page you asked for could not be loaded. If the server has stopped, start it with npm start, then click again. '
@@ -316,6 +379,22 @@ const scrollDown = async (page: Page) => {
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
 };
+
+test('a click on Concepts that the server cannot answer says so, and works once the server is back', async ({ page, live }) => {
+  await open(page, `${live.url}/sessions`, 'dark');
+  const concepts = page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Concepts' });
+  const heading = page.getByRole('heading', { level: 1 });
+  await live.stop();
+  await concepts.click();
+  await saysNotLoaded(page);
+  await expect(page).toHaveURL(`${live.url}/sessions`);
+  await expect(heading).toHaveText('Sessions');
+  await live.start();
+  await concepts.click();
+  await expect(heading).toHaveText('jorch concepts');
+  await expect(page).toHaveURL(`${live.url}/`);
+  await expect(page.getByRole('alert')).toHaveText('');
+});
 
 for (const theme of THEMES) {
   for (const { width } of SIZES) {

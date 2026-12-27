@@ -20,7 +20,7 @@
   --r-sm: 6px; --r-lg: 16px; --r-pill: 999px;
   --fs: .9375rem; --fs-s: .875rem; --fs-xs: .8125rem; /* 13 px: the floor for any visible text */
   --fs-title: 1.5rem; --fs-section: 1.125rem; --fs-brand: 1rem;
-  --pad: .8rem; --gap: .75rem; --bar-h: 3.25rem;
+  --pad: .8rem; --gap: .75rem; --bar-h: 3.25rem; --line-h: 0px; --dock-h: 0px;
   color-scheme: light;
 }
 
@@ -55,7 +55,7 @@
 [data-tone="unknown"] { --fg: var(--st-unknown); --soft: var(--st-unknown-bg); }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { font-size: 100%; scroll-padding-top: calc(var(--bar-h) + 1rem); }
+html { font-size: 100%; scroll-padding-block: calc(var(--bar-h) + var(--line-h) + 1rem) var(--dock-h); }
 jc-root { display: block; }
 body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs)/1.5 var(--font-ui); }
 main { max-width: 1480px; margin: 0 auto; padding: calc(var(--bar-h) + 1.25rem) 1.25rem 4rem; }
@@ -76,6 +76,12 @@ button { min-height: 2rem; }
 .segments .btn { border-color: transparent; background: transparent; }
 .segments .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
+/* A link to a session is 44 px high to touch, and takes no more room than its text: its padding goes over what is around it.
+   In a sentence it does not move a line; alone in a row of a title, a margin takes the padding back. */
+.touch { position: relative; padding-block: .875rem; }
+h3 > .touch { padding-block: .6875rem; margin-block: -.6875rem; }
+.touch:focus-visible { outline-offset: -2px; } /* inside its card, which would clip it */
+
 /* A state is a glyph, a word and a tone, never the tone alone. */
 [data-state-pill] { display: inline-flex; align-items: center; gap: .4rem; padding: .12rem .6rem; min-height: 1.6rem; border-radius: var(--r-pill); background: var(--soft); color: var(--fg); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
 [data-state-pill] [data-glyph] { font-size: .875rem; line-height: 1; }
@@ -87,3 +93,9 @@ button { min-height: 2rem; }
 code { font-family: var(--font-mono); font-size: max(.9em, var(--fs-xs)); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* What a session wrote, and not the console: a thin rule at its left, along all its lines, and who wrote it. */
+.quote { margin-block-start: .5rem; padding-inline-start: .75rem; border-inline-start: 2px solid var(--border-strong); }
+.by { margin-block-end: 0; color: var(--text-muted); font-size: var(--fs-s); }
+/* What waits for the human and what is stuck: an edge that no tone is needed to see. */
+.edge { border-inline-start: .375rem solid var(--text); }

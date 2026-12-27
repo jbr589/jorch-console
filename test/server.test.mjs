@@ -9,13 +9,19 @@ import {
 import { request } from 'node:http';
 import { connect as socket, createServer } from 'node:net';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test as one } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import lock from '../content/registry.lock.json' with { type: 'json' };
 import * as made from './support/registry.mjs';
+
+// The tests of this file run side by side: nearly all their time is waiting. Those at the top of a file would run one after the
+// other, so `test` only lists them, and the group at the end of the file starts them. Each one makes its own registry, server
+// and folders, and changes nothing that another one reads.
+const cases = [];
+const test = (...args) => cases.push(args);
 
 const { alive, identity, temporary } = made;
 const ROOT = join(import.meta.dirname, '..');
@@ -27,7 +33,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !n
 // A test that waits for a message that never comes ends here.
 const limit = { timeout: 60_000 };
 // The server may be reading when a test writes: the write waits for it, as those of jorch do.
-const makeRegistry = (t) => made.makeRegistry(t, { timeout: 5000 });
+const makeRegistry = (t, options) => made.makeRegistry(t, { timeout: 5000, ...options });
 
 /** A process of the server, in a folder that holds `site` as its built site. */
 async function launch(t, { dir = temporary(t), site = SITE, script = SERVER, preload, port = '0', own = {} } = {}) {
@@ -78,8 +84,8 @@ function ask({ port }, path, { method = 'GET', headers = {} } = {}) {
 }
 
 /** A client of the overview: `next` gives the first message not yet read that satisfies `wanted`. */
-async function connect(t, { port }) {
-  const call = request({ host: '127.0.0.1', port, path: '/api/overview', agent: false }).end();
+async function connect(t, { port }, query = '') {
+  const call = request({ host: '127.0.0.1', port, path: `/api/overview${query}`, agent: false }).end();
   t.after(() => call.destroy());
   const [response] = await once(call, 'response');
   assert.equal(response.statusCode, 200);
@@ -112,6 +118,8 @@ async function connect(t, { port }) {
 }
 
 const status = (wanted) => (message) => message.status === wanted;
+/** A message without its time, which is that of its writing: what it says. */
+const said = ({ now, ...message }) => message;
 const names = (message) => message.overview.running.map((one) => one.name);
 
 /** A registry with a live run, its server, one client and its first message. */
@@ -185,8 +193,8 @@ test('start: importing the modules starts no server', limit, (t) => {
 
 test('overview: a whole message at the connection, after a write, and every 5 seconds', limit, async (t) => {
   const { registry, client, first } = await served(t);
-  assert.deepEqual(Object.keys(first), ['status', 'readAt', 'schema', 'overview']);
-  assert.deepEqual([first.status, first.schema, Object.keys(first.overview)], ['live', null, ['waiting', 'instructions', 'requests', 'stuck', 'slots', 'running', 'relieved', 'queue', 'closed', 'plans']]);
+  assert.deepEqual(Object.keys(first), WHOLE);
+  assert.deepEqual([first.status, first.schema, Object.keys(first.overview)], ['live', null, ['waiting', 'announced', 'instructions', 'requests', 'stuck', 'slots', 'running', 'relieved', 'ahead', 'queue', 'closed', 'closedTotal', 'plans']]);
   assert.deepEqual(names(first), ['MAIN', 'RUN-S2']);
   registry.exec(`UPDATE session SET name = 'PRUNE' WHERE address = 'S2'`);
   let from = performance.now(); // not the wall clock, which may jump
@@ -207,7 +215,7 @@ test('overview: a whole message at the connection, after a write, and every 5 se
 });
 
 test('overview: with a repository that is gone and a git that does not answer, the feed stays live', limit, async (t) => {
-  const registry = makeRegistry(t);
+  const registry = makeRegistry(t, { schema: 5 });
   made.liveRun(registry);
   const repo = made.makeRepo(t);
   made.addQueued(registry, 2, 'sowing', { repo: repo.dir, revision: repo.plan('sowing') });
@@ -318,7 +326,7 @@ test('overview: the registry is left when the last client leaves, and read again
   one.leave();
   // The other one is still served.
   const before = two.messages.length;
-  registry.exec(`INSERT INTO repo VALUES ('/made/up/pear', 'dev')`);
+  registry.exec(`INSERT INTO repo (path, trunk) VALUES ('/made/up/pear', 'dev')`);
   await two.next((message) => two.messages.indexOf(message) >= before);
   assert.doesNotMatch(server.output.err, /loop stopped/);
   two.leave();
@@ -378,6 +386,74 @@ test('overview: a client that does not read misses messages, and gets the presen
   assert.ok(!slow.messages.some(main('PRUNE')), 'a message was kept for a client that had not taken the one before');
 });
 
+const WHOLE = ['site', 'status', 'readAt', 'schema', 'overview', 'now'];
+const SHORT = ['site', 'status', 'readAt', 'schema', 'now']; // without the overview, which is that of the message before
+
+test('changes: with nothing changed the messages after the first have no overview, a change has it whole once', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  const server = await launch(t, { dir: registry.dir });
+  const client = await connect(t, server, '?changes');
+  const first = await client.next();
+  assert.deepEqual([Object.keys(first), names(first)], [WHOLE, ['MAIN', 'RUN-S2']]);
+  const due = await client.next();
+  assert.deepEqual([Object.keys(due), due.site, due.status, due.schema], [SHORT, first.site, 'live', null]);
+  assert.ok(due.readAt > first.readAt);
+  registry.exec(`UPDATE session SET name = 'PRUNE' WHERE address = 'S2'`);
+  const written = await client.next((message) => 'overview' in message);
+  assert.deepEqual([Object.keys(written), names(written)], [WHOLE, ['MAIN', 'PRUNE']]);
+  assert.deepEqual(Object.keys(await client.next()), SHORT);
+  // Without `?changes`, every message is whole, also the next one, with nothing changed.
+  const former = await connect(t, server);
+  for (const message of [await former.next(), await former.next()]) assert.deepEqual([Object.keys(message), names(message)], [WHOLE, ['MAIN', 'PRUNE']]);
+});
+
+test('changes: a message whose status alone changes leaves out an overview that stays, and has null when it goes', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  const client = await connect(t, await launch(t, { dir: registry.dir }), '?changes');
+  await client.next();
+  killWriter(registry.file);
+  assert.deepEqual(Object.keys(await client.next(status('needs-recovery'))), SHORT);
+  registry.exec(`INSERT INTO repo (path, trunk) VALUES ('/made/up/pear', 'dev')`);
+  await client.next(status('live'));
+  registry.exec('UPDATE meta SET schema = 1');
+  const gone = await client.next(status('other-schema'));
+  assert.deepEqual([Object.keys(gone), gone.overview], [WHOLE, null]);
+  // `null` is a value as any other: not sent again either.
+  assert.deepEqual(Object.keys(await client.next()), SHORT);
+});
+
+test('changes: a second client has the overview in its first message, whatever the first one has', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  const server = await launch(t, { dir: registry.dir });
+  const client = await connect(t, server, '?changes');
+  const first = await client.next();
+  const second = await (await connect(t, server, '?changes')).next();
+  assert.deepEqual([Object.keys(second), second.overview], [WHOLE, first.overview]);
+  // Sent at the same time as that one.
+  assert.deepEqual(Object.keys(await client.next()), SHORT);
+});
+
+test('changes: a client that has missed a change because it was not reading has the present overview once it reads', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  // A message far larger than what the buffers of a connection take.
+  registry.exec(`UPDATE session SET name = printf('%.*c', 8000000, 'x') WHERE address = 'S2'`);
+  const server = await launch(t, { dir: registry.dir });
+  const slow = await connect(t, server, '?changes');
+  slow.stop();
+  const reader = await connect(t, server, '?changes');
+  await reader.next();
+  registry.exec(`UPDATE session SET name = 'THIRD' WHERE name = 'MAIN'`);
+  await reader.next((message) => message.overview && names(message)[0] === 'THIRD');
+  slow.resume();
+  assert.equal(names(await slow.next())[0], 'MAIN'); // that of its connection
+  const next = await slow.next();
+  assert.deepEqual([Object.keys(next), next.overview && names(next)[0]], [WHOLE, 'THIRD']);
+});
+
 for (const signal of ['SIGINT', 'SIGTERM']) {
   test(`stop: ${signal} ends the process at once, with a client connected`, limit, async (t) => {
     const { server } = await served(t);
@@ -397,13 +473,13 @@ test('outcomes: no registry and another schema keep the time of the last read, t
   const gone = await client.next(status('no-registry'));
   const { readAt } = client.messages[client.messages.indexOf(gone) - 1];
   assert.ok(readAt >= first.readAt);
-  assert.deepEqual(gone, { status: 'no-registry', readAt, schema: null, overview: null });
+  assert.deepEqual(said(gone), { site: null, status: 'no-registry', readAt, schema: null, overview: null, folder: registry.dir });
   renameSync(saved, registry.file);
   assert.deepEqual((await client.next(status('live'))).overview, first.overview);
   registry.exec('UPDATE meta SET schema = 1');
   const other = await client.next(status('other-schema'));
   const last = client.messages.slice(0, client.messages.indexOf(other)).findLast(status('live'));
-  assert.deepEqual(other, { status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5] }, overview: null });
+  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7] }, overview: null });
   registry.exec(`UPDATE meta SET schema = ${lock.schema}`);
   const back = await client.next(status('live'));
   assert.deepEqual([back.schema, back.overview], [null, first.overview]);
@@ -415,7 +491,7 @@ function killWriter(file) {
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(process.argv[1], { timeout: 5000 });
     db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
-    const insert = db.prepare('INSERT INTO repo VALUES (?, ?)');
+    const insert = db.prepare('INSERT INTO repo (path, trunk) VALUES (?, ?)');
     for (let i = 0; i < 2000; i += 1) insert.run(String(i).padEnd(500, 'x'), 'main');
     process.kill(process.pid, 'SIGKILL');`;
   assert.equal(spawnSync(process.execPath, ['-e', script, file], { timeout: 60_000 }).signal, 'SIGKILL');
@@ -427,9 +503,9 @@ test('outcomes: needs-recovery keeps the last overview and its time, until a wri
   killWriter(registry.file);
   const message = await client.next(status('needs-recovery'));
   const last = client.messages[client.messages.indexOf(message) - 1];
-  assert.deepEqual(message, { ...last, status: 'needs-recovery' });
+  assert.deepEqual(said(message), said({ ...last, status: 'needs-recovery' }));
   assert.deepEqual([message.overview, message.readAt >= first.readAt], [first.overview, true]);
-  registry.exec(`INSERT INTO repo VALUES ('/made/up/pear', 'dev')`);
+  registry.exec(`INSERT INTO repo (path, trunk) VALUES ('/made/up/pear', 'dev')`);
   assert.ok((await client.next(status('live'))).readAt > message.readAt);
 });
 
@@ -449,20 +525,155 @@ test('outcomes: a busy registry changes nothing', limit, async (t) => {
   assert.deepEqual([busy.status, names(busy), busy.overview], ['live', ['MAIN', 'RUN-S2'], first.overview]);
   // As it was, the time of the read included. A message that was due may have renewed that time before the lock, so `first` is
   // not the measure: the one already there is told the same as the newcomer, and the same again while the lock is held.
-  await client.next((message) => isDeepStrictEqual(message, busy));
-  assert.deepEqual(await client.next(), busy);
+  await client.next((message) => isDeepStrictEqual(said(message), said(busy)));
+  assert.deepEqual(said(await client.next()), said(busy));
   release();
   assert.ok((await second.next((message) => message.readAt > busy.readAt)).overview);
 });
 
-test('outcomes: busy before any whole read is live without an overview', limit, async (t) => {
+test('D2: the time of the server alone makes no message go out: locked, a change sends nothing between two beats', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  const page = '<script src="main-ABCDEFGH.js" type="module"></script>';
+  const server = await launch(t, { dir: registry.dir, site: { 'index.html': page } });
+  const asked = Date.now();
+  const client = await connect(t, server, '?changes');
+  const first = await client.next();
+  assert.ok(first.now >= asked && first.now <= Date.now(), `the time of the writing: ${first.now - asked} ms`);
+  // While it is locked, the file is looked at every second, and each look is told that it is busy.
+  const release = lockOut(t, registry.file);
+  const from = performance.now();
+  const next = await client.next();
+  assert.ok(performance.now() - from > 3500, `the next message is that of the beat: ${performance.now() - from} ms`);
+  assert.ok(next.now > first.now);
+  // Released right after a beat: the good read is that of the next look, a second later, and it changes nothing but its time.
+  // The next beat is 5 seconds after the last one, so only a message that the new `readAt` made go out comes well before it.
+  // Measured by the times of the server: a slow receipt of the test does not count.
+  release();
+  const back = await client.next((message) => message.readAt > next.readAt);
+  assert.ok(back.now - next.now < 4000, `the message of the good read does not wait for the beat: ${back.now - next.now} ms`);
+  assert.equal(back.status, 'live');
+  assert.deepEqual(Object.keys(back), SHORT);
+  const bytes = Buffer.byteLength(`data: ${JSON.stringify(back)}\n\n`);
+  assert.ok(bytes < 200, `${bytes} bytes`);
+});
+
+test('D5: npm start says the address of Sessions and the folder of the registry, with a registry or not', limit, async (t) => {
+  const registry = makeRegistry(t);
+  for (const dir of [registry.dir, '/made/up/state/jorch']) {
+    const server = await launch(t, { dir });
+    await server.until('out', /reads the registry.*\n/);
+    assert.equal((await server.end()).out, `console: http://127.0.0.1:${server.port}/\n`
+      + `console: Sessions: http://127.0.0.1:${server.port}/sessions\n`
+      + `console: reads the registry in ${dir}\n`);
+  }
+  // The preview has no registry.
+  const preview = await launch(t, { script: PREVIEW });
+  await preview.until('out', /\n/);
+  assert.equal((await preview.end()).out, `preview: http://127.0.0.1:${preview.port}/\n`);
+});
+
+test('D6, D7: the folder is in a message only without a registry, and a live one has no path but of its repository', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry, { session: { key_file: made.KEY_FILE } });
+  const client = await connect(t, await launch(t, { dir: registry.dir }));
+  const first = await client.next();
+  assert.deepEqual(Object.keys(first), WHOLE);
+  // Every absolute path of the whole message, wherever it is: not that of the folder, of the worktree of the run or of the file of its key.
+  assert.deepEqual([...new Set(JSON.stringify(first).match(/(?<![\w.<-])\/[\w.-][^"\s\\]*/g))], ['/made/up/orchard']);
+  const saved = `${registry.file}.saved`;
+  renameSync(registry.file, saved);
+  const gone = await client.next(status('no-registry'));
+  assert.deepEqual(gone, {
+    site: null, status: 'no-registry', readAt: gone.readAt, schema: null, overview: null, folder: registry.dir, now: gone.now,
+  });
+  mkdirSync(registry.file);
+  assert.deepEqual(Object.keys(await client.next(status('unreadable'))), WHOLE);
+});
+
+test('outcomes: busy before any whole read is said at once, without an overview', limit, async (t) => {
   const registry = makeRegistry(t);
   const server = await launch(t, { dir: registry.dir });
   const release = lockOut(t, registry.file);
   const client = await connect(t, server);
-  assert.deepEqual(await client.next(), { status: 'live', readAt: null, schema: null, overview: null });
+  assert.deepEqual(said(await client.next()), { site: null, status: 'busy', readAt: null, schema: null, overview: null });
   release();
-  assert.ok((await client.next((message) => message.overview)).readAt);
+  const back = await client.next((message) => message.overview);
+  assert.deepEqual([back.status, back.readAt > 0], ['live', true]);
+});
+
+/** A clock of the server that a test moves on: by the seconds asked at each SIGUSR2, which the server says once done. */
+const CLOCK = (seconds) => `const now = Date.now; let skew = 0; Date.now = () => now() + skew;
+  process.on('SIGUSR2', () => { skew += ${seconds * 1000}; console.error('clock moved ' + skew); });`;
+async function later({ child, until }, total) {
+  child.kill('SIGUSR2');
+  await until('err', new RegExp(`clock moved ${total * 1000}\n`));
+}
+
+test('outcomes: a registry busy for 15 seconds is said so, with the last read, then live again', limit, async (t) => {
+  const { registry, server, client } = await served(t, { preload: CLOCK(8) });
+  const release = lockOut(t, registry.file);
+  await later(server, 8);
+  // A newcomer has a look taken at once: 8 to 13 seconds after the last whole read, the status is still `live`.
+  const early = await (await connect(t, server)).next();
+  assert.equal(early.status, 'live');
+  await later(server, 16);
+  // Past 15 seconds, at once.
+  const busy = await (await connect(t, server)).next();
+  assert.deepEqual(said(busy), said({ ...early, status: 'busy' }));
+  assert.deepEqual(said(await client.next(status('busy'))), said(busy));
+  assert.deepEqual(names(busy), ['MAIN', 'RUN-S2']);
+  release();
+  const back = await client.next(status('live'));
+  assert.ok(back.readAt > busy.readAt);
+});
+
+test('outcomes: a client that comes after a long time without any is told busy in its first message', limit, async (t) => {
+  const { registry, server, client, first } = await served(t, { preload: CLOCK(60) });
+  client.leave();
+  const release = lockOut(t, registry.file);
+  await later(server, 60);
+  const message = await (await connect(t, server)).next();
+  release();
+  assert.equal(message.status, 'busy');
+  assert.ok(message.readAt >= first.readAt);
+  assert.deepEqual(message.overview, first.overview);
+});
+
+test('outcomes: the statuses other than live do not become busy', limit, async (t) => {
+  const spoilers = {
+    'no-registry': ({ exec }) => exec('ALTER TABLE meta RENAME TO elsewhere'),
+    'other-schema': ({ exec }) => exec('UPDATE meta SET schema = 1'),
+    unreadable: (registry) => failures['a process text that is not JSON'](registry),
+    'needs-recovery': ({ file }) => spawnSync(process.execPath, ['-e', `
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
+      const insert = db.prepare('INSERT INTO repo (path, trunk) VALUES (?, ?)');
+      for (let i = 0; i < 2000; i += 1) insert.run(String(i).padEnd(500, 'x'), 'main');
+      process.kill(process.pid, 'SIGKILL');`, file], { timeout: 30_000 }),
+  };
+  for (const [wanted, spoil] of Object.entries(spoilers)) {
+    const { registry, server, client } = await served(t, { preload: CLOCK(60) });
+    spoil(registry);
+    await client.next(status(wanted));
+    const release = lockOut(t, registry.file); // which also rolls back the journal of a dead writer
+    await later(server, 60);
+    assert.equal((await (await connect(t, server)).next()).status, wanted);
+    release();
+    await server.end();
+  }
+});
+
+test('overview: each message names the script that the built site loads at that moment, null without one', limit, async (t) => {
+  const page = (name) => `<script src="polyfill.js"></script><script src="${name}" type="module"></script>`;
+  const { registry, server, client, first } = await served(t, { site: { 'index.html': page('main-AAAA.js') } });
+  assert.equal(first.site, 'main-AAAA.js');
+  writeFileSync(join(server.site, 'index.html'), page('main-BB_b-2.js'));
+  registry.exec(`UPDATE session SET name = 'PRUNE' WHERE address = 'S2'`);
+  assert.equal((await client.next((message) => names(message)[1] === 'PRUNE')).site, 'main-BB_b-2.js');
+  rmSync(join(server.site, 'index.html'));
+  assert.equal((await (await connect(t, server)).next()).site, null);
 });
 
 /** Writes over the file, in place and in one write: the same inode, so the server keeps its connection. */
@@ -517,7 +728,7 @@ for (const [name, spoil] of Object.entries(failures)) {
     const repair = spoil(registry, undo);
     const message = await client.next(status('unreadable'));
     const last = client.messages[client.messages.indexOf(message) - 1];
-    assert.deepEqual(message, { ...last, status: 'unreadable' });
+    assert.deepEqual(said(message), said({ ...last, status: 'unreadable' }));
     assert.deepEqual([message.overview, message.readAt >= first.readAt], [first.overview, true]);
     // Each connection is one more look at the same failure. The third message after two of them is one of the loop.
     for (let i = 0; i < 2; i += 1) assert.equal((await (await connect(t, server)).next()).status, 'unreadable');
@@ -562,6 +773,276 @@ test('refusals: a foreign Host, a foreign Origin and every method but GET, on th
       assert.deepEqual([answer.status, answer.headers.allow], [405, 'GET'], `${method} ${path}`);
     }
   }
+});
+
+/**
+ * One request of each kind of answer, on a server that has a run, S2, an idea and the page of unknown addresses:
+ * [what it is, the status due, the path, the options]. The ideas come before the text of one, which is of the last read.
+ */
+async function answers(t) {
+  const { registry, acts } = ideasRegistry(t);
+  made.addPlan(registry, 1, 'pruning');
+  made.addSession(registry, 'S2');
+  made.addRun(registry, 'S2', 1);
+  const own = { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir };
+  const server = await launch(t, { dir: registry.dir, own, site: { ...SITE, '404/index.html': 'lost' } });
+  const idea = `/api/ideas/${acts.git('rev-parse', 'dev:docs/ideas/pears.md')}`;
+  const host = { headers: { host: 'evil.test' } };
+  const origin = { headers: { origin: 'http://evil.test' } };
+  const foreign = { headers: { 'sec-fetch-site': 'cross-site' } };
+  const post = { method: 'POST' };
+  return {
+    registry, server,
+    site: [
+      ['a page', 200, '/'], ['a file', 200, '/main.js'], ['the shell of a session', 200, '/sessions/S2'], ['a 404 of the site', 404, '/absent'],
+      ['a 403 for the Host', 403, '/', host], ['a 403 for the Origin', 403, '/', origin], ['a 405', 405, '/', post],
+    ],
+    api: [
+      ['the feed', 200, '/api/overview'], ['a run', 200, '/api/runs/S2'], ['no such run', 404, '/api/runs/S999'],
+      ['no address of a run', 404, '/api/runs/other'], ['no such read', 404, '/api/other'], ['the ideas', 200, '/api/ideas'],
+      ['the text of an idea', 200, idea], ['no such idea', 404, '/api/ideas/a1b2c3'],
+      ...['/api/overview', '/api/runs/S2', '/api/ideas', idea].flatMap((path) => [
+        ['a 403 for the Host', 403, path, host], ['a 403 for the Origin', 403, path, origin],
+        ['a 403 for another page', 403, path, foreign], ['a 405', 405, path, post],
+      ]),
+    ],
+  };
+}
+
+test('doors: every answer is for no frame, of the site and of the reads, refusals included', limit, async (t) => {
+  const { server, site, api } = await answers(t);
+  for (const [what, status, path, options] of [...site, ...api]) {
+    const answer = await ask(server, path, options);
+    assert.deepEqual([answer.status, answer.headers['x-frame-options']], [status, 'DENY'], `${what}: ${path}`);
+  }
+});
+
+test('doors: every answer under /api/ is kept by nobody, whatever its status', limit, async (t) => {
+  const { registry, server, api } = await answers(t);
+  const kept = async (what, status, path, options) => {
+    const answer = await ask(server, path, options);
+    assert.deepEqual([answer.status, answer.headers['cache-control']], [status, 'no-store'], `${what}: ${path}`);
+  };
+  for (const one of api) await kept(...one);
+  registry.exec('UPDATE meta SET schema = schema + 1');
+  await kept('a run that cannot be read', 503, '/api/runs/S2');
+  await kept('ideas that cannot be read', 503, '/api/ideas');
+});
+
+test('doors: a read asked by another page is refused, one of its own or without the header is not, nor is a page of the site', limit, async (t) => {
+  const { server, site, api } = await answers(t);
+  const from = (value, options = {}) => ({ ...options, headers: { ...options.headers, ...(value !== undefined && { 'sec-fetch-site': value }) } });
+  // Those that no other guard refuses; the run that exists and the one that does not are among them.
+  const reads = api.filter(([, , , options]) => !options);
+  for (const value of ['cross-site', 'same-site', 'other', '']) {
+    for (const [what, , path] of reads) {
+      const answer = await ask(server, path, from(value));
+      assert.deepEqual([answer.status, answer.body ?? 'a feed'], [403, 'forbidden'], `${value} ${what}: ${path}`);
+    }
+    assert.equal((await ask(server, '/api/overview', from(value, { method: 'POST' }))).status, 403, value);
+  }
+  for (const value of ['same-origin', 'none', undefined]) {
+    for (const [what, status, path] of reads) assert.equal((await ask(server, path, from(value))).status, status, `${value} ${what}: ${path}`);
+  }
+  for (const value of ['cross-site', 'same-site']) {
+    for (const [what, status, path, options] of site.filter(([, status]) => status !== 403 && status !== 405)) {
+      assert.equal((await ask(server, path, from(value, options))).status, status, `${value} ${what}: ${path}`);
+    }
+  }
+});
+
+test('doors: a name of this machine with another port is told the port of the server, any other refusal is one word', limit, async (t) => {
+  const server = await launch(t);
+  const { port } = server;
+  const words = `forbidden: the console answers on its own port only, ${port}. Through a tunnel, use ${port} on your side too, `
+    + `then open http://localhost:${port}/sessions`;
+  const hosts = ['127.0.0.1', 'localhost'].flatMap((name) => [name, `${name}:1`, `${name}:${port}0`]);
+  const others = [`localhost.evil.test:${port}`, `127.0.0.1.evil.test:${port}`, `evil-localhost:${port}`, 'evil.test', 'localhost:1x', `[::1]:${port}`];
+  for (const path of ['/', '/api/runs/S2']) {
+    const said = async (headers) => ask(server, path, { headers }).then(({ status: code, body }) => [code, body]);
+    for (const host of hosts) assert.deepEqual(await said({ host }), [403, words], `${path} ${host}`);
+    for (const host of others) assert.deepEqual(await said({ host }), [403, 'forbidden'], `${path} ${host}`);
+    for (const origin of ['http://evil.test', 'http://127.0.0.1:1', 'null']) {
+      assert.deepEqual(await said({ origin }), [403, 'forbidden'], `${path} ${origin}`);
+    }
+  }
+});
+
+/** A registry with its orchestrator on a repository of its own, which holds one idea, and a second repository. */
+function ideasRegistry(t, { schema } = {}) {
+  const registry = makeRegistry(t, { schema });
+  const [acts, other] = [made.makeRepo(t), made.makeRepo(t)];
+  acts.idea('pears', { title: 'Pears', body: '<b>Not yet ripe.</b>\n' });
+  acts.plan('pruning');
+  other.commit();
+  made.addSession(registry, 'S1', { name: 'MAIN', type: 'orchestrator', repo: acts.dir });
+  made.addSession(registry, 'S9', { name: 'MAIN', type: 'orchestrator', repo: other.dir, state: 'closed' });
+  for (const repo of [acts, other]) registry.insert('repo', { path: repo.dir, trunk: 'dev' });
+  // The greatest `lease.id`, whatever the state of its session, tells the repository on which `jorch idea` acts.
+  registry.insert('lease', { id: 1, session: 'S9', state: 'closed' });
+  registry.insert('lease', { id: 2, session: 'S1' });
+  return { registry, acts, other };
+}
+
+test('ideas: each repository with those of its trunk, and the text of an idea of the last read, nothing else', limit, async (t) => {
+  // Before schema 6, `jorch idea` acts on the repository of the last orchestrator alone.
+  const { registry, acts, other } = ideasRegistry(t, { schema: 5 });
+  const server = await launch(t, { dir: registry.dir, own: { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir } });
+  const revision = acts.git('rev-parse', 'dev:docs/ideas/pears.md');
+  // Before any read of the ideas, there is none.
+  assert.equal((await ask(server, `/api/ideas/${revision}`)).status, 404);
+  const answer = await ask(server, '/api/ideas?fresh');
+  assert.equal(answer.headers['content-type'], 'application/json; charset=utf-8');
+  const { repos } = JSON.parse(answer.body);
+  assert.deepEqual(repos.map((repo) => repo.path), [acts.dir, other.dir].toSorted());
+  const [own, second] = [acts, other].map(({ dir }) => repos.find((repo) => repo.path === dir));
+  assert.equal(typeof own.ideas[0].at, 'number');
+  assert.deepEqual(own, {
+    path: acts.dir, key: JSON.stringify([acts.dir]), title: acts.dir, name: null, acts: acts.dir, problem: null, days: null, read: true,
+    ideas: [{ name: 'pears', revision, title: 'Pears', source: 'human', state: 'open', at: own.ideas[0].at }],
+  });
+  assert.deepEqual([second.acts, second.ideas], [acts.dir, []]);
+  const text = await ask(server, `/api/ideas/${revision}`);
+  assert.deepEqual([text.status, text.headers['content-type'], text.headers['x-content-type-options'], text.body],
+    [200, 'text/plain; charset=utf-8', 'nosniff', '<b>Not yet ripe.</b>\n']);
+  // A revision of the repository that is no idea, and any other text.
+  const paths = [acts.git('rev-parse', 'dev:docs/plans/pruning.md'), acts.git('rev-parse', 'dev'), '', 'HEAD', revision.slice(0, 12),
+    revision.toUpperCase(), `${revision}/`, `${revision}/x`, '..%2F..%2Findex.html', '__proto__'];
+  for (const path of paths) assert.equal((await ask(server, `/api/ideas/${path}`)).status, 404, path);
+  assert.equal((await ask(server, '/api/ideas/')).body, 'not found');
+  for (const path of ['/api/ideas', `/api/ideas/${revision}`]) {
+    for (const headers of [{ host: `evil.test:${server.port}` }, { origin: 'http://evil.test' }]) {
+      assert.equal((await ask(server, path, { headers })).status, 403, path);
+    }
+    assert.equal((await ask(server, path, { method: 'POST' })).status, 405, path);
+  }
+  // A registry that cannot be read is told as it is for a run; one without a repository has no idea.
+  registry.exec('UPDATE meta SET schema = schema + 1');
+  const refused = await ask(server, '/api/ideas');
+  assert.deepEqual([refused.status, JSON.parse(refused.body)], [503, { status: 'other-schema' }]);
+  registry.exec('UPDATE meta SET schema = schema - 1; DELETE FROM repo');
+  assert.deepEqual(JSON.parse((await ask(server, '/api/ideas')).body), { repos: [] });
+});
+
+test('schema 6: a repository set aside makes its plan wait for it, and hides nothing of the others', limit, async (t) => {
+  const { registry, acts, other } = ideasRegistry(t);
+  const revision = acts.git('rev-parse', 'dev:docs/plans/pruning.md');
+  // As jorch keeps a repository whose folder another one has taken: a path that is no folder. The folder before it has the
+  // same plan and an idea, which are not to be read for the one set aside.
+  const aside = `${acts.dir}//(orchard)`;
+  registry.insert('repo', { path: aside, trunk: 'dev', label: 'orchard' });
+  other.plan('pruning');
+  other.idea('plums');
+  other.commit();
+  made.addQueued(registry, 1, 'pruning', { repo: aside, revision });
+  made.addQueued(registry, 2, 'pruning', { repo: other.dir, revision: other.git('rev-parse', 'dev:docs/plans/pruning.md') });
+  const server = await launch(t, { dir: registry.dir, own: { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir } });
+  const message = await (await connect(t, server)).next();
+  assert.equal(message.status, 'live');
+  assert.deepEqual(message.overview.queue.map((one) => [one.repo, one.wait]),
+    [[`orchard: gone from ${acts.dir}`, 'repository'], [other.dir, null]]);
+  const answer = await ask(server, '/api/ideas');
+  assert.equal(answer.status, 200);
+  const found = Object.fromEntries(JSON.parse(answer.body).repos.map((repo) => [repo.path, repo]));
+  assert.deepEqual(Object.keys(found).sort(), [acts.dir, aside, other.dir].toSorted());
+  assert.deepEqual([found[aside].read, found[aside].ideas], [false, []]);
+  assert.equal(found[aside].problem, `it is gone from ${acts.dir}, where another repository stands`);
+  const names = (path) => [found[path].problem, found[path].ideas.map((idea) => idea.name)];
+  assert.deepEqual([names(acts.dir), names(other.dir)], [[null, ['pears']], [null, ['plums']]]);
+});
+
+test('ideas: a git that does not answer for them holds neither the overview nor the plans of the repository', limit, async (t) => {
+  const { registry, acts } = ideasRegistry(t);
+  made.addQueued(registry, 1, 'pruning', { repo: acts.dir, revision: acts.git('rev-parse', 'dev:docs/plans/pruning.md') });
+  const bin = temporary(t);
+  const called = join(bin, 'called');
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+[ "$3" = ls-tree ] && : > ${called} && exec sleep 20
+PATH='${process.env.PATH}' exec git "$@"
+`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const own = { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir, PATH: `${bin}:${process.env.PATH}` };
+  const server = await launch(t, { dir: registry.dir, own });
+  let answered = false;
+  const ideas = ask(server, '/api/ideas').then((answer) => {
+    answered = true;
+    return JSON.parse(answer.body);
+  });
+  // The git of the ideas is running, and will not answer.
+  while (!existsSync(called)) await pause(10);
+  const from = performance.now();
+  const client = await connect(t, server);
+  const first = await client.next();
+  // Far less than the 3 seconds after which the call is given up.
+  assert.ok(performance.now() - from < 2500, `the overview waits for the ideas: ${performance.now() - from} ms`);
+  assert.equal(answered, false);
+  assert.deepEqual(first.overview.queue.map((one) => [one.name, one.wait]), [['pruning', null]]);
+  assert.match((await ideas).repos.find((repo) => repo.path === acts.dir).problem, /^git did not answer within 3 s/);
+  registry.exec('UPDATE plan SET attempts = 1');
+  const next = await client.next((message) => message.overview.plans[0].starts === 1);
+  assert.deepEqual(next.overview.queue.map((one) => one.wait), [null]);
+});
+
+/** The status, the `ETag` and the body of a read, asked with `value` in `If-None-Match` when there is one. */
+async function reading(server, path, value) {
+  const { status: code, headers, body } = await ask(server, path, { headers: value ? { 'if-none-match': value } : {} });
+  return { status: code, etag: headers.etag, body };
+}
+/** The same read again: 304 without a body to its value, and whole to another one. */
+async function unchanged(server, path) {
+  const first = await reading(server, path);
+  assert.equal(first.status, 200, path);
+  assert.match(first.etag, /^"[^"]+"$/, path);
+  assert.deepEqual(await reading(server, path, first.etag), { status: 304, etag: first.etag, body: '' }, path);
+  assert.deepEqual(await reading(server, path, '"another"'), first, path);
+  return first;
+}
+/** After a change: the former value gets the whole answer, with another one. */
+async function changed(server, path, before) {
+  const after = await reading(server, path, before.etag);
+  assert.equal(after.status, 200, path);
+  assert.notEqual(after.etag, before.etag, path);
+  assert.notEqual(after.body, before.body, path);
+  return after;
+}
+
+test('etag: a run is answered 304 to its value, and whole after a change in the registry or the death of a process', limit, async (t) => {
+  const registry = makeRegistry(t);
+  const child = spawn('cat', { stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => child.kill());
+  await once(child, 'spawn');
+  made.liveRun(registry, { session: { process: identity(child.pid, readFileSync(`/proc/${child.pid}/stat`, 'utf8')) } });
+  const server = await launch(t, { dir: registry.dir });
+  const first = await unchanged(server, '/api/runs/S2');
+  registry.exec(`UPDATE session SET name = 'PRUNE' WHERE address = 'S2'`);
+  const written = await changed(server, '/api/runs/S2', first);
+  child.kill();
+  await once(child, 'exit');
+  const dead = await changed(server, '/api/runs/S2', written);
+  assert.equal(JSON.parse(dead.body).observed, 'interrupted');
+});
+
+test('etag: the ideas are answered 304 to their value, and whole after a new idea on the trunk', limit, async (t) => {
+  const { registry, acts } = ideasRegistry(t);
+  const server = await launch(t, { dir: registry.dir, own: { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir } });
+  const first = await unchanged(server, '/api/ideas');
+  acts.idea('plums', { title: 'Plums' });
+  acts.commit();
+  assert.match((await changed(server, '/api/ideas', first)).body, /Plums/);
+});
+
+test('etag: a 404 and a 503 have none', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.liveRun(registry);
+  const server = await launch(t, { dir: registry.dir });
+  const none = async (status, path) => {
+    const answer = await reading(server, path, '*');
+    assert.deepEqual([answer.status, answer.etag], [status, undefined], path);
+  };
+  await none(404, '/api/runs/S999');
+  registry.exec('UPDATE meta SET schema = schema + 1');
+  await none(503, '/api/runs/S2');
+  await none(503, '/api/ideas');
 });
 
 test('sessions: the address of a session gives the shell, other unknown addresses are not found', limit, async (t) => {
@@ -614,6 +1095,15 @@ test('states: an unknown word is kept as it is, and said once', limit, async (t)
   const { err } = await server.end();
   assert.deepEqual(err.trim().split('\n').sort(), ['integration state "stalled"', 'plan state "paused"', 'session state "napping"', 'task state "parked"']
     .map((text) => `jorch console: unknown ${text}`));
+});
+
+test('states: the three that are shown in the place of active are known', limit, async (t) => {
+  const { registry, server, client } = await served(t);
+  for (const [state, set] of [['at-rest', 'turn = 0'], ['silent', 'turn = 1, turn_at = 0'], ['turn-unknown', 'turn = NULL']]) {
+    registry.exec(`UPDATE session SET ${set} WHERE address = 'S2'`);
+    await client.next((message) => message.overview.running[1].state === state && message.overview.plans[0].run.state === state);
+  }
+  assert.equal((await server.end()).err, '');
 });
 
 // As in `npm start 2>&1 | less` once `less` is quit. The server writes to its standard output at its start only: with both gone,
@@ -696,3 +1186,6 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     await assert.rejects(ask({ port }, '/'), { code: 'ECONNREFUSED' });
   });
 }
+
+// The last lines of the file: the list is frozen, so that a test written below them throws, rather than never run.
+describe('server', { concurrency: 16 }, () => Object.freeze(cases).forEach((args) => one(...args)));

@@ -48,10 +48,10 @@ for (const theme of THEMES) {
         await open(page, '/', theme);
         const { height } = await barBox(page);
         expect(height).toBeLessThanOrEqual(size.width === 390 ? size.height * 0.15 : 60);
-        // The brand leaves the row under 480 px: only what is drawn is compared.
+        // The brand and the views to come leave the row under 640 px: only what is drawn is compared.
         const middles = await page.locator('.brand, header li, header button[aria-controls]').evaluateAll((cells) =>
           cells.map((cell) => cell.getBoundingClientRect()).filter((box) => box.height > 0).map((box) => Math.round(box.top + box.height / 2)));
-        expect(middles).toHaveLength(size.width < 480 ? 5 : 6);
+        expect(middles).toHaveLength(size.width < 640 ? 5 : 7);
         expect(Math.max(...middles) - Math.min(...middles), `one row: ${middles}`).toBeLessThanOrEqual(2);
       });
 
@@ -86,7 +86,7 @@ for (const theme of THEMES) {
       test('nav: the views to come are text marked "soon", the current view shows without colour', async ({ page }) => {
         await open(page, '/', theme);
         const nav = page.getByRole('navigation', { name: 'Views' });
-        // What a screen reader gets: three links, then a word followed by "soon".
+        // What a screen reader gets: four links, then, from 640 px, a word followed by "soon".
         await expect(nav).toMatchAriaSnapshot(`
           - navigation "Views":
             - list:
@@ -96,9 +96,11 @@ for (const theme of THEMES) {
                 - link "Sessions"
               - listitem:
                 - link "Plans"
-              - listitem: Costs soon
+              - listitem:
+                - link "Ideas"${size.width < 640 ? '' : `
+              - listitem: Costs soon`}
         `);
-        for (const name of LATER) {
+        for (const name of size.width < 640 ? [] : LATER) {
           const entry = nav.getByRole('listitem').filter({ hasText: name });
           await expect(entry.getByText('soon', { exact: true })).toBeVisible();
           await expect(entry.getByText('soon', { exact: true })).toHaveCSS('border-top-style', 'dashed');
@@ -153,6 +155,25 @@ for (const theme of THEMES) {
   }
 }
 
+for (const width of [360, 390, 480, 639, 640, 800]) {
+  test(`D7: at ${width} px the four views are whole in their row, without scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, '/', 'dark');
+    const nav = page.getByRole('navigation', { name: 'Views' });
+    const row = (await nav.boundingBox())!;
+    for (const name of ['Concepts', 'Sessions', 'Plans', 'Ideas']) {
+      const box = (await nav.getByRole('link', { name }).boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(row.x);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(row.x + row.width);
+    }
+    expect(row.x + row.width).toBeLessThanOrEqual(width);
+    // From 640 px, what is not a view is drawn too, and all of it still fits.
+    expect(await nav.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollLeft])).toEqual([0, 0]);
+    await expect(page.locator('.brand')).toBeVisible({ visible: width >= 640 });
+    await expect(nav.getByText('soon', { exact: true })).toBeVisible({ visible: width >= 640 });
+  });
+}
+
 test.describe('at 360 px', () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
@@ -197,7 +218,7 @@ for (const size of SIZES) {
     test.use({ viewport: size });
 
     test('keyboard: the order of the tab stops, none for the views to come', async ({ page }) => {
-      const bar = ['Skip to content', ...(size.width < 480 ? [] : ['jorch console']), 'Concepts', 'Sessions', 'Plans', 'Display settings'];
+      const bar = ['Skip to content', ...(size.width < 640 ? [] : ['jorch console']), 'Concepts', 'Sessions', 'Plans', 'Ideas', 'Display settings'];
       // The bar comes first; the links of the introduction follow it.
       await open(page, '/', 'dark');
       expect((await tabOrder(page)).slice(0, bar.length)).toEqual(bar);

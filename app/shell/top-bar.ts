@@ -4,6 +4,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, computed, inject, s
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationError, NavigationSkipped, NavigationStart, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { waiting } from '../live/waiting';
 import { Soon } from './soon';
 import { ThemeControl } from './theme';
 
@@ -17,8 +18,9 @@ import { ThemeControl } from './theme';
         <nav aria-label="Views">
           <ul>
             <li><a routerLink="/" [attr.aria-current]="onConcepts() ? 'page' : null">Concepts</a></li>
-            <li><a routerLink="/sessions" [attr.aria-current]="onSessions() ? 'page' : null">Sessions</a></li>
+            <li><a routerLink="/sessions" [attr.aria-current]="onSessions() ? 'page' : null">Sessions{{ waiting() ? ' (' + waiting() + ')' : '' }}</a></li>
             <li><a routerLink="/plans" [attr.aria-current]="onPlans() ? 'page' : null">Plans</a></li>
+            <li><a routerLink="/ideas" [attr.aria-current]="onIdeas() ? 'page' : null">Ideas</a></li>
             <li jcSoon="Costs"></li>
           </ul>
         </nav>
@@ -30,7 +32,7 @@ import { ThemeControl } from './theme';
           <span class="sr-only">Display settings</span>
         </button>
       </div>
-      <!-- The live pages are loaded on demand: said here, in view wherever the reader is. -->
+      <!-- The live pages and the concept pages are loaded on demand: said here, in view wherever the reader is. -->
       <div role="alert">@if (failed()) {<p>The page you asked for could not be loaded. If the server has stopped, start it with npm start, then click again. If it still fails, the site was built again: reload this page.</p>}</div>
       <div class="settings" id="display-settings" [hidden]="!open()" (keydown.escape)="close()">
         <jc-theme-control />
@@ -53,9 +55,9 @@ import { ThemeControl } from './theme';
     [role="alert"] p { margin: 0; padding: .35rem 1.25rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: var(--fs-s); }
     .settings { display: flex; justify-content: flex-end; padding: .35rem 1.25rem; border-top: 1px solid var(--border); }
     .settings[hidden] { display: none; }
-    /* The first view leads to the same page as the brand, which gives its room to the views. */
-    @media (width < 480px) { .brand { display: none; } .row { gap: .4rem; padding-inline: .75rem; } .settings { padding-inline: .75rem; } }
-    /* At 390 px the four views are whole. */
+    /* The four views are whole from 360 px: the brand, which leads where the first one does, and the views to come give them their room. */
+    @media (width < 640px) { .brand, li[jcSoon] { display: none; } }
+    @media (width < 480px) { .row { gap: .4rem; padding-inline: .75rem; } .settings { padding-inline: .75rem; } }
     @media (width < 480px) { ul { gap: 0; } nav a { padding-inline: .4rem; } }
   `,
 })
@@ -64,6 +66,7 @@ export class TopBar {
   private readonly bar = viewChild.required<ElementRef<HTMLElement>>('bar');
   private readonly toggle = viewChild.required<ElementRef<HTMLButtonElement>>('toggle');
   protected readonly open = signal(false);
+  protected readonly waiting = waiting;
   /** Whether the last navigation could not load its page. */
   protected readonly failed = toSignal(this.router.events.pipe(
     filter((event) => event instanceof NavigationStart || event instanceof NavigationSkipped || event instanceof NavigationError),
@@ -73,6 +76,7 @@ export class TopBar {
   protected readonly onConcepts = computed(() => /^\/($|[?#]|concepts([/?#]|$))/.test(this.url()));
   protected readonly onSessions = computed(() => /^\/sessions([/?#]|$)/.test(this.url()));
   protected readonly onPlans = computed(() => /^\/plans([?#]|$)/.test(this.url()));
+  protected readonly onIdeas = computed(() => /^\/ideas([?#]|$)/.test(this.url()));
 
   constructor() {
     const root = inject(DOCUMENT).documentElement;

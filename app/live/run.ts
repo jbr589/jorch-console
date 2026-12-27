@@ -3,8 +3,11 @@
 import type { RunDetail } from './types';
 
 export interface Result { commit: string; green: boolean; why: string | null }
+// `criterion`: that of the plan was run on the merge too, since others had landed beside the branch.
+export interface Tests { files: string[]; ran: number; criterion?: true }
+// `undone`: the files where the merge takes out what others had landed, or `unknown` when jorch could not compare.
 export type Evidence =
-  | { review: { file: string; verdict: string }; tests: { files: string[]; ran: number } | null }
+  | { review: { file: string; verdict: string }; tests: Tests | null; accepted?: string; undone?: string[] }
   | { code: string; reason: string };
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -33,18 +36,24 @@ export function readResults(text: string): Result[] | null {
   return results.every((one) => one !== null) ? results : null;
 }
 
-/** A talk or a framing has no tests, nor has a merge that is still being prepared. */
+/** A talk or a framing has no tests, nor has a merge that is still being prepared. `accepted`: the gate of the yes, if the plan asks one. */
 export function readEvidence(text: string | null): Evidence | null {
   const value = parse(text);
   if (has(value, 'code', 'reason')) {
     const { code, reason } = value;
     return isText(code) && isText(reason) ? { code, reason } : null;
   }
-  if (!has(value, 'review', 'tests')) return null;
-  const { review, tests = null } = value;
+  if (!has(value, 'review', 'tests', 'accepted', 'undone')) return null;
+  const { review, tests = null, accepted, undone } = value;
+  if (undone !== undefined && !(isTexts(undone) && undone.length)) return null;
+  if (accepted !== undefined && !(isText(accepted) && /^G[1-9]\d*$/.test(accepted))) return null;
   if (!has(review, 'file', 'verdict') || !isText(review['file']) || !isText(review['verdict'])) return null;
-  if (tests !== null && !(has(tests, 'files', 'ran') && isTexts(tests['files']) && typeof tests['ran'] === 'number')) return null;
-  return { review: review as { file: string; verdict: string }, tests: tests as { files: string[]; ran: number } | null };
+  if (tests !== null && !(has(tests, 'files', 'ran', 'criterion') && isTexts(tests['files']) && typeof tests['ran'] === 'number'
+    && (tests['criterion'] === undefined || tests['criterion'] === true))) return null;
+  return {
+    review: review as { file: string; verdict: string }, tests: tests as Tests | null,
+    ...(accepted !== undefined && { accepted }), ...(undone !== undefined && { undone: undone as string[] }),
+  };
 }
 
 export function readFields(text: string): [label: string, text: string][] | null {

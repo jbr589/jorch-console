@@ -26,8 +26,8 @@ function reader(t, { dir }) {
 }
 
 /** A registry that `write` fills, and its overview. */
-function read(t, write) {
-  const registry = makeRegistry(t);
+function read(t, write, options) {
+  const registry = makeRegistry(t, options);
   write(registry);
   return reader(t, registry)();
 }
@@ -57,7 +57,7 @@ test('D1: each instruction in force, by id, with every field, for each scope and
 });
 
 test('D1: without an instruction there is none, and a registry of schema 2 is read without the tables that it has not', (t) => {
-  for (const schema of [2, 3, 4, 5]) {
+  for (const schema of [2, 3, 4, 5, 6, 7]) {
     const registry = makeRegistry(t, { schema });
     made.interrupted(registry);
     const value = reader(t, registry)();
@@ -111,8 +111,8 @@ test('D3: each open session of the scope, with what it has done; refused alone i
 });
 
 /** The orchestrator, in the made-up repository, and `pruning` in the queue of a git repository. */
-function waiting(t, { gone = false, requires = '' } = {}) {
-  const registry = makeRegistry(t);
+function waiting(t, { gone = false, requires = '', schema } = {}) {
+  const registry = makeRegistry(t, { schema });
   orchestrator(registry, { gone });
   const repo = makeRepo(t);
   addQueued(registry, 4, 'pruning', { repo: repo.dir, revision: repo.plan('pruning', requires), at: T });
@@ -124,8 +124,9 @@ function waiting(t, { gone = false, requires = '' } = {}) {
 const wait = (entry) => [entry.wait, entry.held?.instruction ?? null, entry.next];
 const scoped = (scope, target) => ({ scope, targets: JSON.stringify(target === undefined ? [] : [target]) });
 
+// Before schema 6, the repository of the orchestrator holds too.
 test('D4: a queued plan is held by each scope that covers it, says by which and until when, and never waits for the human', (t) => {
-  const { registry, repo, overview, entry } = waiting(t);
+  const { registry, repo, overview, entry } = waiting(t, { schema: 5 });
   for (const [scope, held] of [
     [scoped('all'), true], [scoped('repo', repo.dir), true], [scoped('plans', 4), true], [scoped('repo', REPO), true],
     [scoped('repo', '/made/up/pear'), false], [scoped('plans', 5), false],
@@ -202,7 +203,7 @@ test('D5: a session of another repository than the orchestrator is held by an in
     made.interrupted(registry, { gone });
     registry.exec(`UPDATE session SET repo = '/made/up/pear' WHERE address = 'S2'`);
     addInstruction(registry, 1, scoped('repo', target));
-  }).stuck[0].held?.instruction ?? null;
+  }, { schema: 5 }).stuck[0].held?.instruction ?? null;
   assert.deepEqual([of(false, REPO), of(true, REPO), of(true, '/made/up/pear')], ['I1', null, 'I1']);
 });
 
@@ -238,7 +239,7 @@ test('D6: a session that is late, of which the human is told, waits last, with i
     // The orchestrator too, told by an earlier number.
     addNotice(registry, 'S1', 'instruction', 'I1', { id: 4, ...told });
     addNotice(registry, 'H', 'late', 'S1', { id: 0 });
-  });
+  }, { schema: 5 });
   assert.deepEqual(value.waiting.map((one) => one.kind), ['gate', 'plan', 'unacknowledged', 'unacknowledged']);
   assert.deepEqual(unacknowledged(value), [
     { kind: 'unacknowledged', address: 'S1', name: 'MAIN', orchestrator: true, instructions: ['I1'], notice: 0, since: T },

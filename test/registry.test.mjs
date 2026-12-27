@@ -14,7 +14,7 @@ import { isAlive, observedState } from '../server/observed.mjs';
 import { openRegistry, registryDir } from '../server/registry.mjs';
 import { alive, dead, identity, makeRegistry, temporary } from './support/registry.mjs';
 
-const OTHER = { status: 'other-schema', known: [2, 3, 4, 5] };
+const OTHER = { status: 'other-schema', known: [2, 3, 4, 5, 6, 7] };
 const repos = ({ all }) => all('SELECT path FROM repo ORDER BY path').map((row) => row.path);
 const ok = (...paths) => ({ status: 'ok', value: paths });
 
@@ -79,7 +79,7 @@ function killWriter(file) {
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(process.argv[1]);
     db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
-    const insert = db.prepare('INSERT INTO repo VALUES (?, ?)');
+    const insert = db.prepare('INSERT INTO repo (path, trunk) VALUES (?, ?)');
     for (let i = 0; i < 2000; i += 1) insert.run(String(i).padEnd(500, 'x'), 'main');
     process.kill(process.pid, 'SIGKILL');`;
   assert.equal(spawnSync(process.execPath, ['-e', script, file], { timeout: 60_000 }).signal, 'SIGKILL');
@@ -112,7 +112,7 @@ test('outcome: no folder, no file and no table meta yet are no-registry', (t) =>
 });
 
 for (const [name, sql, found] of [
-  ['a number without a lock', 'UPDATE meta SET schema = 6', 6],
+  ['a number without a lock', 'UPDATE meta SET schema = 8', 8],
   ['a missing column', 'ALTER TABLE session DROP COLUMN kept', lock.schema],
   ['a missing table', 'DROP TABLE sent_prompt', lock.schema],
   ['meta without a row', 'DELETE FROM meta', null],
@@ -237,7 +237,7 @@ test('read: one transaction holds the file from the first line of the function t
   addRepo(registry);
   const other = new DatabaseSync(registry.file, { timeout: 0 });
   t.after(() => other.close());
-  const write = () => assert.throws(() => other.exec("INSERT INTO repo VALUES ('/b', 'main')"), { errcode: 5 });
+  const write = () => assert.throws(() => other.exec("INSERT INTO repo (path, trunk) VALUES ('/b', 'main')"), { errcode: 5 });
   const { exec } = DatabaseSync.prototype;
   const result = registry.read.read(({ all, get }) => {
     write();
@@ -272,7 +272,7 @@ test('read: 200 writes of another process all succeed with a timeout of 1 second
   const script = `
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(process.argv[1], { timeout: 1000 });
-    const insert = db.prepare('INSERT INTO repo VALUES (?, ?)');
+    const insert = db.prepare('INSERT INTO repo (path, trunk) VALUES (?, ?)');
     const pause = new Int32Array(new SharedArrayBuffer(4));
     for (let i = 0; i < 200; i += 1) {
       insert.run(String(i), 'main');

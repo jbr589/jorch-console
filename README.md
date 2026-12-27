@@ -1,23 +1,36 @@
 # jorch-console
 
-The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repository. It shows
+The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repositories. It shows
 in your browser what waits for you, what runs, what is stuck and what comes next. It only reads: you act in your terminal.
 
-![The Sessions page of the console: a question that waits for your answer, nothing stuck, and the sessions that run](docs/sessions.png)
+![The Sessions page of the console, dark: the bar with Concepts, Sessions, Plans, Ideas and Costs, the last one marked soon; five numbers, 1 for you, 0 stuck, 2 working, 1 at rest and 0 queued; a question that the session EXPORT asks you, with its two answers and the command that shows its window; and two sessions that work, the orchestrator JORCH and the run SEARCH](docs/sessions.png)
 
-*The top of the Sessions page, on a made-up project.*
+*The top of the Sessions page, on a made-up project: the bar, the five numbers, a question with its answers, and the sessions that work.*
 
 ## What you see
 
-- **Sessions** (`/sessions`): what waits for you, what is stuck, what runs and which slots are held, the queue with what each plan waits
-  for, and what was closed. When there are some, also your instructions in force, the open requests between sessions, and the orchestrators
-  that another one has relieved. Where an act of yours is needed, the page says which, often with the command to copy.
-- **A run** (`/sessions/<address>`): its steps, from your go to its closure.
+- **Sessions** (`/sessions`): five numbers that stay in view, for you, stuck, working, at rest and queued; then what waits for you, with the
+  answers of each question, what is stuck, what works, what is at rest and which slots are held, the queue with what each plan waits for, and
+  what was closed. When there are some, also your instructions in force, the open requests between sessions, and the orchestrators that
+  another one has relieved. A go or a closure that the orchestrator has only announced, without a question on screen, is apart, with the words
+  that give it; a closure that you have agreed to ahead is said with what it covers. Where an act of yours is needed, the page says which,
+  often with the command to copy.
+- **A run** (`/sessions/<address>`): its steps, from your go to its closure. When its plan asks that you try the work before the merge, the
+  commit to try, whether it waits for your yes, and whether that yes still holds.
 - **Plans** (`/plans`): each plan for which a go was asked, with its state, its last run and its notes.
+- **Ideas** (`/ideas`): the ideas that `jorch idea` has captured in your repositories: the open ones, the oldest first, then the framed and
+  the set aside. Tick some, and the page gives the command that sets them aside, to run in a terminal with jorch 0.2.0 or later. Up to
+  schema 5 of the registry, `jorch idea` acts on the repository of your orchestrator alone, and only its ideas can be ticked. From schema
+  6, those of each repository can, and with several the command names its repository.
 - **Concepts** (`/`): the ideas of jorch, one short page each. To read them before you install anything, go to
   [the same pages in jorch](https://github.com/jbr589/jorch/tree/main/docs/concepts). They describe the whole model, parts not built yet
   included, such as epics: see also, in the README of jorch, [what it refuses](https://github.com/jbr589/jorch#what-it-refuses) and its
   [known limits](https://github.com/jbr589/jorch#known-limits).
+
+With jorch 0.2.0, one orchestrator leads several repositories. With several of them, the pages give a plan, a repository and
+a session by the names that jorch gives them, such as `web:pruning`. A repository where jorch cannot work waits for you: one that is
+gone or without its trunk when work is open there, or, when it is the only one, when a plan is in its queue; one that is not approved,
+or has no `jorch.json` that jorch can use, when a plan is in its queue. So does a plan that jorch refuses to start.
 
 Each session that runs or is stuck, and each run, says who pays it: an API key that you gave to jorch, or the Claude Code account, that is,
 Claude Code as it is set up, with a subscription or a key of its own. The path of the key file is not sent to a page, unless a session or
@@ -25,7 +38,8 @@ you have written it in a text that the page shows.
 
 ## What it needs
 
-- [jorch](https://github.com/jbr589/jorch#readme) **0.1.0**, whose registry has schema 5 (`jorch version` prints both).
+- [jorch](https://github.com/jbr589/jorch#readme) **0.2.0**, whose registry has schema 7, or 0.1.0, whose registry has schema 5
+  (`jorch version` prints both). The console reads schemas 2 to 7, so it can be updated before jorch.
 - The machine where jorch runs, and the same user account: the console reads the files of jorch.
 - **Linux**, WSL2 included.
 - **Node 24.15 or later** and **git**, as jorch. A machine that runs jorch has both. On Ubuntu 24.04 or Debian 12, and later,
@@ -36,7 +50,7 @@ you have written it in a text that the page shows.
 ## Install and run
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/jbr589/jorch-console.git
+git clone --branch v0.2.0 --depth 1 https://github.com/jbr589/jorch-console.git
 cd jorch-console
 npm ci
 npm run build
@@ -44,21 +58,30 @@ npm start
 ```
 
 git says that you are in a `detached HEAD` state: this is normal with a tag. `npm ci` downloads the tools that build the pages. `npm start`
-prints `console: http://127.0.0.1:4174/`: open [http://127.0.0.1:4174/sessions](http://127.0.0.1:4174/sessions). The server runs until
-Ctrl+C. The next time, `npm start` in this folder is enough.
+prints its address, that of Sessions and the folder of jorch that it reads:
+
+```
+console: http://127.0.0.1:4174/
+console: Sessions: http://127.0.0.1:4174/sessions
+console: reads the registry in /made/up/state/jorch
+```
+
+Open [http://127.0.0.1:4174/sessions](http://127.0.0.1:4174/sessions). The server runs until Ctrl+C. The next time, `npm start` in this folder is
+enough.
 
 - **Another port:** `PORT=4180 npm start`.
+- **Through a tunnel,** as from another machine with `ssh -L`, take the same port on both sides. On your machine, run
+  `ssh -L 4174:127.0.0.1:4174 <machine>` (the usual port; `<machine>` runs the console), then open
+  [http://localhost:4174/sessions](http://localhost:4174/sessions): the console answers on its own port only.
 - **Another folder of jorch:** the console reads `registry.db` in `JORCH_STATE_DIR`, else `$XDG_STATE_HOME/jorch`, else
   `~/.local/state/jorch`, as jorch does. If you start jorch with one of these variables, start the console with it too.
 - **Before jorch has run for the first time,** the live pages say `No registry`. Once `jorch status` or `jorch start` has made the
   registry, they fill up by themselves; without an orchestrator, they say to start one.
 
-## When the schema is another one
+## Update, and come from 0.1.0
 
-A later version of jorch may change the schema of its registry. The live pages then read nothing, and say `Other schema` at their top,
-with, for a schema 6:
-
-> The registry has schema 6 and the console reads schemas 2, 3, 4 and 5: update the one that is behind.
+**From 0.1.0, update the console first, then jorch.** This console reads the registry of jorch 0.1.0 too, while the console 0.1.0 cannot read
+the registry of jorch 0.2.0. Once the console is updated as below, [update jorch](https://github.com/jbr589/jorch/blob/main/docs/getting-started.md#update-jorch).
 
 To update the console, stop the server with Ctrl+C, then, in its folder, take the tag of the new version, here `v0.2.0`:
 
@@ -70,20 +93,39 @@ npm run build
 npm start
 ```
 
+Then reload the pages of the console that you had left open. A page that can tell says `Page out of date` until you do; one opened with version
+0.1.0 cannot.
+
+## When the schema is another one
+
+A later version of jorch may change the schema of its registry. The live pages then read nothing, and say `Other schema` at their top,
+with, for a schema 8:
+
+> The registry has schema 8 and the console reads schemas 2, 3, 4, 5, 6 and 7: update the one that is behind.
+
+Update the console, [as above](#update-and-come-from-010), when it is the one behind.
+
 ## What to know
 
 - **Another account of the machine can read the console while it runs.** It listens on this machine only, and asks for no password.
 - It never writes in the registry, creates no file beside it and never runs the `jorch` command.
-- To read the plans that wait, it **runs git** in their repository, for two reads that write nothing and ask no network.
+- It **runs git** in your repositories: two reads for the plans that wait; from schema 6, three for each repository where work is open,
+  or, when it is the only one, where a plan waits, to tell what it lacks; three for the ideas while the page Ideas is open, and, with
+  several repositories, one more for each; for a run that you have accepted and that is not merged, where its worktree is and whether
+  the plan on the trunk has changed; and, from schema 6, when the page of a run is opened, the text of its plan, once for each revision,
+  for the level that it asks. These reads write nothing and ask no network.
 - The pages load nothing from outside your machine.
 - **"Waiting for you" does not list everything.** It leaves out the permission prompts of a session, the questions that it asks in a dialog
   without jorch, and some of what jorch has to tell you: a turn of a run that failed or that you stopped, an answer that nothing proves to
   be yours, an orchestrator that is out of reach or late. `jorch status`, in a terminal, lists these too. Neither sees a question written as
   plain text, nor a failed turn outside a run when the Claude Code account pays: look also at the windows of your sessions before you
   conclude that nothing waits for you.
+- **A repository where jorch cannot work may be on no page** although work is open there, when none of its plans is in the queue: one
+  that is not approved, and your only repository when it is gone or without its trunk. `jorch status` lists it.
 - A browser keeps six connections to the server, and each tab on a live page holds one. With six such tabs, a seventh stays blank or waits
   until you close one.
-- It shows no cost: the registry holds none, and the "Costs" tab of the top bar is not built.
+- It shows no cost yet: from schema 7, the registry keeps what each closed session has cost, which the console does not show yet, and the
+  "Costs" tab of the top bar is not built.
 
 ## Report a problem
 

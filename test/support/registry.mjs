@@ -7,10 +7,13 @@ import { DatabaseSync } from 'node:sqlite';
 import second from '../../content/registry-2.lock.json' with { type: 'json' };
 import third from '../../content/registry-3.lock.json' with { type: 'json' };
 import fourth from '../../content/registry-4.lock.json' with { type: 'json' };
+import fifth from '../../content/registry-5.lock.json' with { type: 'json' };
+import sixth from '../../content/registry-6.lock.json' with { type: 'json' };
 import lock from '../../content/registry.lock.json' with { type: 'json' };
 
 /** By its number, the lock of each schema that the console reads. */
-export const LOCKS = { [second.schema]: second, [third.schema]: third, [fourth.schema]: fourth, [lock.schema]: lock };
+export const LOCKS = { [second.schema]: second, [third.schema]: third, [fourth.schema]: fourth, [fifth.schema]: fifth,
+  [sixth.schema]: sixth, [lock.schema]: lock };
 
 export function temporary(t) {
   const dir = mkdtempSync(join(tmpdir(), 'jorch-console-reader-'));
@@ -72,7 +75,7 @@ function toThird() {
 
 /** To schema 5: a new table, and an index and a trigger made again beside the new ones. */
 function toFifth() {
-  const [old, next] = [fourth.sql, lock.sql];
+  const [old, next] = [fourth.sql, fifth.sql];
   const added = (kind) => Object.keys(next[kind]).filter((name) => !(name in old[kind]));
   const changed = (kind) => Object.keys(old[kind]).filter((name) => old[kind][name] !== next[kind][name]);
   return ['table', 'index', 'trigger'].flatMap((kind) => [
@@ -80,9 +83,33 @@ function toFifth() {
   ]);
 }
 
+/**
+ * To schema 6: seven columns, in the order that gives the SQL of the lock, a name for each repository, the repository of each
+ * gate, from its plan or else from its session, and the index of the open gates made again with it. A name is here made from the
+ * row, not from the folder as jorch makes it.
+ */
+function toSixth() {
+  const level = (table) => [`ALTER TABLE ${table} ADD tier TEXT`,
+    `ALTER TABLE ${table} ADD effort TEXT CHECK (effort IN ('low', 'medium', 'high', 'xhigh', 'max'))`];
+  return [
+    'ALTER TABLE repo ADD label TEXT',
+    'ALTER TABLE repo ADD root TEXT',
+    "UPDATE repo SET label = 'repository-' || rowid",
+    sixth.sql.index.one_label,
+    'ALTER TABLE gate ADD repo TEXT REFERENCES repo',
+    'UPDATE gate SET repo = ifnull((SELECT repo FROM plan WHERE id = gate.plan), (SELECT repo FROM session WHERE address = gate.session))',
+    'DROP INDEX one_open_gate',
+    sixth.sql.index.one_open_gate,
+    ...level('gate'), ...level('session'),
+  ];
+}
+
 /** Upgrades a registry of the schema `from` to the last one as jorch does, in one transaction. */
 export function upgrade({ exec }, from) {
-  const steps = [...(from < 3 ? toThird() : []), ...(from < 4 ? ['ALTER TABLE session ADD key_file TEXT'] : []), ...toFifth()];
+  const steps = [
+    ...(from < 3 ? toThird() : []), ...(from < 4 ? ['ALTER TABLE session ADD key_file TEXT'] : []), ...(from < 5 ? toFifth() : []),
+    ...(from < 6 ? toSixth() : []), 'ALTER TABLE session ADD cost TEXT',
+  ];
   exec(['BEGIN IMMEDIATE', ...steps, `UPDATE meta SET schema = ${lock.schema}`, 'COMMIT'].join(';\n'));
 }
 
@@ -106,7 +133,7 @@ export function dead() {
 /** What of this file writes a part of a situation, or none: every other function of it is a situation. */
 export const PARTS = ['temporary', 'makeRegistry', 'empty', 'upgrade', 'identity', 'alive', 'dead', 'addSession', 'addEvent', 'addGate',
   'addReport', 'addPlan', 'addRun', 'addIntegration', 'close', 'makeRepo', 'addGo', 'addQueued', 'addInstruction', 'addAcknowledgement',
-  'addNotice', 'addRequest', 'addNote', 'addHandover', 'transfer'];
+  'addNotice', 'addRequest', 'addNote', 'addHandover', 'transfer', 'follow'];
 /** The situations that need schema 5. */
 export const HANDOVERS = ['mainHandingOver', 'mainRelieved', 'runHandingOver', 'runRelieved', 'handoverGivenUp'];
 
@@ -117,8 +144,15 @@ const FAR = 9_000_000_000_000; // the deadline of a reservation that holds
 /** The path of the file of an API key, as jorch keeps it. Its words are nowhere else: any piece of it can be looked for. */
 export const KEY_FILE = "/made/up/quince/medlar's key";
 
+/** The last sign of life of a session at work: the same for all, so that two registries of one situation are alike. */
+export const SIGN = Date.now();
+
+/** At work, unless `row` says otherwise: its last sign of life is recent by the clock of the machine, and not by `T`. */
 export function addSession({ insert }, address, row = {}) {
-  insert('session', { address, name: `RUN-${address}`, repo: REPO, type: 'run', state: 'active', permission_mode: 'auto', process: alive(), ...row });
+  insert('session', {
+    address, name: `RUN-${address}`, repo: REPO, type: 'run', state: 'active', permission_mode: 'auto', process: alive(),
+    turn: 1, turn_at: SIGN, background: '[]', ...row,
+  });
 }
 
 export const addEvent = ({ insert }, at, actor, act, object = null, id = undefined) =>
@@ -323,9 +357,10 @@ export function gateAfterSecondFailure(registry) {
 
 /** A closed run (S2), a living orchestrator (S1) with mail to read, and a live run (S3) that asks a question. */
 export function orchard(registry) {
-  orchestrator(registry);
+  // Its harness has not said what it does.
+  orchestrator(registry, { turn: null, turn_at: null, background: null });
   addPlan(registry, 1, 'mulching', { state: 'done' });
-  addSession(registry, 'S2', { name: 'MULCH', state: 'reported' });
+  addSession(registry, 'S2', { name: 'MULCH', state: 'reported', harness_id: 'h2' });
   addRun(registry, 'S2', 1, { task: 'done' });
   addEvent(registry, T + 100, 'S1', 'launch', 'S2');
   // Landed twice, then a third merge was refused.
@@ -368,17 +403,17 @@ export function closures(registry) {
 export function oldClosure(registry) {
   repository(registry);
   for (const [address, type, act, at] of [['S1', 'talk', 'talk', 20], ['S2', 'framing', 'frame', 10]]) {
-    addSession(registry, address, { type });
+    addSession(registry, address, { type, harness_id: `h-${address}` });
     addEvent(registry, T, 'human', act, address);
     close(registry, address, T + at);
   }
-  addSession(registry, 'S3', { type: 'talk', state: 'closed', process: null });
+  addSession(registry, 'S3', { type: 'talk', state: 'closed', process: null, harness_id: 'h-S3' });
 }
 
 /** A closed talk (S1) whose done report has `fields` as its text. */
 export function closedWithReport(registry, fields) {
   repository(registry);
-  addSession(registry, 'S1', { type: 'talk', state: 'reported' });
+  addSession(registry, 'S1', { type: 'talk', state: 'reported', harness_id: 'h1' });
   addReport(registry, 'S1', 'done', 'made up', { fields });
   close(registry, 'S1', T);
 }
@@ -514,29 +549,59 @@ export function handoverGivenUp(registry) {
 
 /**
  * A git repository of a test, on the branch `dev`, with an author and a configuration of its own: nothing of that of the machine
- * counts. `plan` commits the file of a plan and gives its revision.
+ * counts. `plan` commits the file of a plan and gives its revision; `idea` and `write` leave the commit to `commit`.
  */
-export function makeRepo(t) {
-  const dir = temporary(t);
+export function makeRepo(t, name = '') {
+  const dir = join(temporary(t), name); // `name`: of its folder, when a test needs one
+  if (name) mkdirSync(dir);
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
     HOME: dir, XDG_CONFIG_HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Made Up', GIT_AUTHOR_EMAIL: 'made.up', GIT_COMMITTER_NAME: 'Made Up', GIT_COMMITTER_EMAIL: 'made.up',
   };
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' }).trim();
+  const run = (args, more) => execFileSync('git', ['-C', dir, ...args], { env: { ...env, ...more }, encoding: 'utf8' }).trim();
+  const git = (...args) => run(args);
   git('init', '--quiet', '--initial-branch=dev', '--template=');
-  const commit = () => {
+  // `at`: the time of the commit, in seconds, when a test needs it.
+  const commit = (at) => {
     git('add', '--all');
-    git('commit', '--quiet', '--allow-empty', '--message=made up');
+    run(['commit', '--quiet', '--allow-empty', '--message=made up'], at && { GIT_COMMITTER_DATE: `@${at} +0000` });
+  };
+  const write = (path, text) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
   };
   const plan = (name, requires = '', text = `---\nstatus: ready\nrequires: ${requires}\n---\n\n# ${name}\n`) => {
     const path = `docs/plans/${name}.md`;
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
+    write(path, text);
     commit();
     return git('rev-parse', `dev:${path}`);
   };
-  return { dir, git, commit, plan };
+  // The file of an idea, in the form that `jorch idea` writes, not committed; `body` follows its five lines.
+  const idea = (name, { title = name, source = 'human', state = 'open', body = '' } = {}) =>
+    write(`docs/ideas/${name}.md`, `---\ntitle: ${title}\nsource: ${source}\nstate: ${state}\n---\n${body}`);
+  return { dir, git, commit, write, plan, idea };
+}
+
+/**
+ * Gives the repository at `from` the folder of `repo`, a repository of `makeRepo` with a commit, in every table that names it, as
+ * `follow` in src/repo.mjs of jorch does. From schema 6, its row has a `label` and its first commit as `root` too.
+ */
+export function follow({ exec, file }, repo, { from = REPO, label = 'orchard' } = {}) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  const { schema } = db.prepare('SELECT schema FROM meta').get();
+  db.close();
+  const text = (value) => `'${value.replaceAll("'", "''")}'`;
+  const [was, is] = [text(from), text(repo.dir)];
+  const moved = ['plan', 'session', ...(schema >= 3 ? ['request'] : []), ...(schema >= 6 ? ['gate'] : [])];
+  exec([
+    `UPDATE repo SET path = ${is} WHERE path = ${was}`,
+    ...moved.map((table) => `UPDATE ${table} SET repo = ${is} WHERE repo = ${was}`),
+    ...(schema >= 3 ? [`UPDATE instruction SET targets = ${text(JSON.stringify([repo.dir]))}
+      WHERE scope = 'repo' AND targets = ${text(JSON.stringify([from]))}`] : []),
+    ...(schema >= 6 ? [`UPDATE repo SET label = ${text(label)},
+      root = ${text(repo.git('rev-list', '--first-parent', '--max-parents=0', 'refs/heads/dev'))} WHERE path = ${is}`] : []),
+  ].join(';\n'));
 }
 
 /** A go given at `at` for the plan `plan`, by the orchestrator. */
@@ -548,7 +613,7 @@ export function addGo(registry, plan, at, row = {}) {
 
 /** A plan of the queue, in the repository `repo`, on its branch `dev`, with its go given at `at`. */
 export function addQueued(registry, id, name, { repo, revision, at = T + id, ...row }) {
-  registry.exec(`INSERT OR IGNORE INTO repo VALUES ('${repo}', 'dev')`);
+  registry.exec(`INSERT OR IGNORE INTO repo (path, trunk) VALUES ('${repo}', 'dev')`);
   addPlan(registry, id, name, { repo, revision, state: 'queued', attempts: 0, ...row });
   addGo(registry, id, at);
 }

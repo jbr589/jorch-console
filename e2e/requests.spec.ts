@@ -12,7 +12,7 @@ const HTML = '<img src=x onerror="window.run=1"><b>bold</b>';
 
 const group = (page: Page, name: string) => page.getByRole('region', { name: new RegExp(`^${name}:`) });
 const requests = (page: Page) => group(page, 'Requests between sessions');
-const entries = (page: Page, name: string) => group(page, name).getByRole('listitem');
+const entries = (page: Page, name: string) => group(page, name).locator(':scope > ul > li');
 const entry = (page: Page, name: string, text: string) => entries(page, name).filter({ hasText: text });
 const request = (page: Page, id: string) => entries(page, 'Requests between sessions').filter({ has: page.locator('h3', { hasText: `${id} ·` }) });
 const lines = async (one: Locator) => (await one.locator('h3, p, pre').allInnerTexts()).map((line) => line.replace(/\s+/g, ' ').trim()
@@ -48,7 +48,7 @@ function run(registry: any, id: number, session: object = {}) {
 
 const overdue = (registry: any, id: number, notice: number) => addNotice(registry, 'H', 'request-overdue', `Q${id}`, { id: notice });
 
-test('D1: the group is between Running and Queue, one entry by request with every field; without any it is not there', async ({ page, live }) => {
+test('D1: the group is between At rest and Queue, one entry by request with every field; without any it is not there', async ({ page, live }) => {
   await show(page, live, (registry) => {
     run(registry, 2);
     run(registry, 3);
@@ -56,9 +56,9 @@ test('D1: the group is between Running and Queue, one entry by request with ever
     close(registry, 'S4', T);
     addSession(registry, 'S5', { name: 'CHAT', type: 'talk' });
   });
-  await expect(entries(page, 'Running')).toHaveCount(4);
+  await expect(entries(page, 'Working')).toHaveCount(4);
   await expect(requests(page)).toHaveCount(0);
-  await expect(page.locator('#content h2')).toHaveCount(5);
+  await expect(page.locator('#content h2')).toHaveCount(6);
   live.server().kill('SIGSTOP');
   addRequest(live.registry, 4, { sender: 'S4', addressee: 'S3', type: 'act', text: 'Open the shed.' });
   addRequest(live.registry, 1, { sender: 'S2', addressee: 'S3', object: 'the far row' });
@@ -67,17 +67,19 @@ test('D1: the group is between Running and Queue, one entry by request with ever
   live.server().kill('SIGCONT');
   await expect(entries(page, 'Requests between sessions')).toHaveCount(4);
   await expect(page.locator('#content h2')).toHaveText(
-    [/^Waiting/, /^Stuck/, /^Running/, 'Requests between sessions: 4', /^Queue/, /^Recently/]);
+    [/^Waiting/, /^Stuck/, /^Working/, /^At rest/, 'Requests between sessions: 4', /^Queue/, /^Recently/]);
   await expect(requests(page).locator('h3')).toHaveText([/^Q1 /, /^Q2 /, /^Q3 /, /^Q4 /]);
   await expect(requests(page).getByRole('link')).toHaveCount(0);
   const end = 'Since: <time>. Deadline: <time>.';
-  expect(await lines(request(page, 'Q1'))).toEqual(['Q1 · question ◆ Open', 'Which row is cut first?', 'About: the far row',
+  expect(await lines(request(page, 'Q1'))).toEqual(['Q1 · question ◆ Open', 'As S2 RUN-S2 (plan plan-2) asks it:', 'Which row is cut first?',
+    'About, as S2 RUN-S2 (plan plan-2) says it:', 'the far row',
     'Asked by: S2 RUN-S2 (plan plan-2).', 'To answer: S3 RUN-S3 (plan plan-3).', end, 'Next: the session asked']);
-  expect((await lines(request(page, 'Q2'))).slice(2)).toEqual(
+  expect((await lines(request(page, 'Q2'))).slice(3)).toEqual(
     ['Asked by: S5 CHAT.', 'To answer: the orchestrator.', end, 'Next: the orchestrator']);
-  expect((await lines(request(page, 'Q3'))).slice(2)).toEqual(
+  expect((await lines(request(page, 'Q3'))).slice(3)).toEqual(
     ['Asked by: the orchestrator.', 'To answer: S2 RUN-S2 (plan plan-2).', end, 'Next: the session asked']);
-  expect((await lines(request(page, 'Q4'))).slice(0, 3)).toEqual(['Q4 · act ◆ Open', 'Open the shed.', 'Asked by: S4 RUN-S4 (plan plan-4), closed.']);
+  expect((await lines(request(page, 'Q4'))).slice(0, 4)).toEqual(['Q4 · act ◆ Open', 'As S4 RUN-S4 (plan plan-4) asks it:', 'Open the shed.',
+    'Asked by: S4 RUN-S4 (plan plan-4), closed.']);
   // The orchestrator is gone.
   live.registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
   await expect(request(page, 'Q2')).toContainText('Next: you: restart the orchestrator', { timeout: 10_000 });
@@ -93,9 +95,9 @@ test.describe('on schema 2', () => {
   test('D1, D4: there is no group, and a row of a plan has nothing about notes', async ({ page, live }) => {
     // The registry of the fixture, with its live run.
     await open(page, `${live.url}/sessions`, 'dark');
-    await expect(group(page, 'Running')).toContainText('RUN-S2');
+    await expect(group(page, 'Working')).toContainText('RUN-S2');
     await expect(requests(page)).toHaveCount(0);
-    await expect(page.locator('#content h2')).toHaveCount(5);
+    await expect(page.locator('#content h2')).toHaveCount(6);
     await open(page, `${live.url}/plans`, 'dark');
     await expect(row(page, 'pruning')).toContainText('RUN-S2');
     await expect(page.locator('#content details')).toHaveCount(0);
@@ -125,9 +127,9 @@ test('D3: an overdue request of which the human is told waits, is counted and an
   overdue(live.registry, 3, 12);
   addNotice(live.registry, 'S0', 'request-overdue', 'Q4', { id: 13 });
   const waits = entries(page, 'Waiting for you');
-  await expect(waits).toHaveText([/^G1/, /^Q3 · question !Overdue/]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./, /^Q3 · question !Overdue/]);
   await expect(page).toHaveTitle(`(2) ${TITLE}`);
-  expect(await lines(waits.last())).toEqual(['Q3 · question ! Overdue', 'Which row is cut first?',
+  expect(await lines(waits.last())).toEqual(['Q3 · question ! Overdue', 'As S2 RUN-S2 (plan plan-2) asks it:', 'Which row is cut first?',
     'Asked by: S2 RUN-S2 (plan plan-2). Since: <time>.', 'You: tell the orchestrator, S1 MAIN, in its window, to answer Q3.',
     'Once this is done, this command, in a terminal, takes the entry away:', 'jorch ack 12']);
   const said = page.getByRole('log').locator('p');
@@ -135,7 +137,7 @@ test('D3: an overdue request of which the human is told waits, is counted and an
   await expect(said).toHaveText(announced);
   // A second one while the first is still there: each has its entry, its count and its own line.
   overdue(live.registry, 4, 14);
-  await expect(waits).toHaveText([/^G1/, /^Q3 /, /^Q4 /]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./, /^Q3 /, /^Q4 /]);
   await expect(page).toHaveTitle(`(3) ${TITLE}`);
   announced.push('Waiting for you: Q4, overdue: the orchestrator has not answered');
   await expect(said).toHaveText(announced);
@@ -146,16 +148,16 @@ test('D3: an overdue request of which the human is told waits, is counted and an
   await expect(said).toHaveText(announced);
   await expect(said.last()).toHaveAttribute('data-first', '');
   live.registry.exec('UPDATE notice SET handled = 1 WHERE id = 12');
-  await expect(waits).toHaveText([/^G1/, /^Q4 /]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./, /^Q4 /]);
   await expect(page).toHaveTitle(`(2) ${TITLE}`);
   live.registry.exec(`UPDATE request SET state = 'answered' WHERE id = 4`);
-  await expect(waits).toHaveText([/^G1/]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./]);
   await expect(page).toHaveTitle(`(1) ${TITLE}`);
   // The orchestrator gone: it is to be restarted, and nothing is to be told to it.
   overdue(live.registry, 3, 15);
-  await expect(waits).toHaveText([/^G1/, /^Q3 /]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./, /^Q3 /]);
   live.registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
-  await expect(waits).toHaveText([/^Restart the orchestrator/, /^G1/], { timeout: 10_000 });
+  await expect(waits).toHaveText([/^Restart the orchestrator/, /^S2 RUN-S2 asks you[^]*G1\./], { timeout: 10_000 });
 });
 
 test('D3: the entry that waits says that its sender has closed, and keeps a selected name when it does', async ({ page, live }) => {
@@ -181,7 +183,7 @@ test('D4: the number of notes and the last five, folded, each with its author, i
     addNote(registry, 6, [2], { author: 'S0', text: 'From the orchestrator.' });
     addNote(registry, 7, [2, 3], { author: 'S3', text: 'First line.\nSecond line.' });
   }, 'plans');
-  await expect(summary(page, 'plan-2')).toHaveText('Notes: 7');
+  await expect(summary(page, 'plan-2')).toHaveText('Notes: the last 5 of 7');
   await expect(summary(page, 'plan-3')).toHaveText('Notes: 1');
   await expect(row(page, 'plan-4').locator('details')).toHaveCount(0);
   await expect(notes(page, 'plan-2').first()).toBeHidden();
@@ -199,10 +201,11 @@ test('D4: the notes stay unfolded, with the focus on their summary, when a note 
   addNote(live.registry, 1, [4]);
   addNote(live.registry, 2, [2]);
   await open(page, `${live.url}/plans`, 'dark');
+  await page.getByText('Finished: 1').click();
   let next = 3;
   for (const [name, plan, session, order] of [
     ['grafting', 4, 'S4', ['sowing', 'weeding', 'grafting', 'mulching']],
-    ['sowing', 2, 'S3', ['weeding', 'grafting', 'mulching', 'sowing']],
+    ['sowing', 2, 'S3', ['weeding', 'grafting', 'sowing', 'mulching']],
   ] as const) {
     await summary(page, name).click();
     await expect(summary(page, name)).toBeFocused();
@@ -251,7 +254,9 @@ test('D6: texts and names that hold HTML stay text, and keep their lines', async
     await expect.poll(() => one.locator('jc-cut-text p.text').innerText()).toBe(text);
     await expect(one).toContainText(`S2 ${HTML} (plan ${HTML})`);
   }
-  await expect(request(page, 'Q1')).toContainText(`About: ${HTML}`);
+  const about = request(page, 'Q1').locator('.quote').last();
+  await expect(about.locator('p.by')).toContainText('About, as S2 ');
+  await expect(about.locator('p.text')).toHaveText(HTML);
   await expect(page.locator('#content').locator('img, b')).toHaveCount(0);
   await open(page, `${live.url}/plans`, 'dark');
   await summary(page, HTML).click();
@@ -269,7 +274,7 @@ test('D6: an update moves neither the focus nor a selected text in the group of 
     addRequest(registry, 2, { sender: 'S3', addressee: 'S2' });
     addRequest(registry, 3, { sender: 'S2', addressee: 'S3' });
   });
-  const link = group(page, 'Running').getByRole('link', { name: 'S3 RUN-S3' });
+  const link = group(page, 'Working').getByRole('link', { name: 'S3 RUN-S3' });
   await link.focus();
   const line = request(page, 'Q3').locator('p').filter({ hasText: 'Asked by' });
   await select(line, 'RUN-S2');

@@ -1,11 +1,12 @@
 // The copy of the concept pages, its addresses and the signs of the states; the three scripts, run as commands on a copy of
-// this repository and on a repository that stands for jorch.
+// this repository and on a repository that stands for jorch; and their text, out of the code that every page loads.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import ts from 'typescript';
 import { MARKS } from '../app/concepts/marks.ts';
 import { addressesOf, parse } from '../scripts/build-concepts.mjs';
 
@@ -36,6 +37,35 @@ test('two states of one concept never have the same sign, and no concept mixes s
       assert.ok(alike.filter((glyph) => glyphs.includes(glyph)).length <= 1, `${concept}: ${alike.join(' ')} look alike`);
     }
   }
+});
+
+const TEXT = 'app/concepts/content.generated.ts';
+
+/** The files of the app that `app/main.ts` reaches by its imports and re-exports, with those of `import()` when `lazy`. */
+function reached(lazy) {
+  const files = new Set(['app/main.ts']);
+  for (const file of files) {
+    if (file === TEXT) continue; // generated, so it may not exist
+    // Transpiled first: what is imported only for its types is gone, as in the build.
+    const { outputText } = ts.transpileModule(readFileSync(join(ROOT, file), 'utf8'),
+      { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } });
+    const visit = (node) => {
+      const specifier = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier
+        : lazy && ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0]
+          : undefined;
+      if (specifier?.text.startsWith('.')) files.add(join(dirname(file), `${specifier.text}.ts`));
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(file, outputText, ts.ScriptTarget.ESNext));
+  }
+  return files;
+}
+
+test('the text of the concept pages is not in the code that every page loads, only behind an import()', () => {
+  const loaded = reached(false);
+  for (const file of ['app/app.routes.ts', 'app/shell/top-bar.ts', 'app/shell/theme.ts']) assert.ok(loaded.has(file), `${file} not reached`);
+  assert.ok(!loaded.has(TEXT), `every page loads ${TEXT}: ${[...loaded].join(' ')}`);
+  assert.ok(reached(true).has(TEXT), `no import() leads to ${TEXT}`);
 });
 
 /** A directory with what the scripts read and write, out of this repository. */

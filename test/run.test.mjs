@@ -31,7 +31,9 @@ const addGo = (registry, row = {}) => addGate(registry, 'S1', {
   type: 'go', plan: 1, revision: 'a1b2c3', target: 'pruning', subject: '', question: 'Go for pruning?', state: 'decided',
   answer: 'Give the go', decision: 'go', executed: 0, decided_at: T + 10, ...row,
 });
-const GO = { type: 'go', state: 'decided', question: 'Go for pruning?', answer: 'Give the go', note: null, session: 'S1' };
+const GO = {
+  type: 'go', state: 'decided', question: 'Go for pruning?', answer: 'Give the go', note: null, session: 'S1', options: null, byJorch: true,
+};
 const event = (at, actor, act, object = null) => ({ at, actor, act, object });
 const record = (registry, events) => events.forEach((one) => addEvent(registry, one.at, one.actor, one.act, one.object));
 
@@ -58,14 +60,15 @@ test('run: a closed run with a report sent back, then a second one', (t) => {
   record(registry, events);
   made.close(registry, 'S2', T + 100);
   assert.deepEqual(read(t, registry), {
-    address: 'S2', name: 'PRUNE', stored: 'closed', observed: null, attempt: 2, permissionMode: 'auto', payer: 'claude', interactive: true,
-    plan: { name: 'pruning', path: 'docs/plans/pruning.md' }, revision: 'a1b2c3', version: 'test', live: false, former: [], handover: null,
+    address: 'S2', name: 'PRUNE', stored: 'closed', observed: null, shown: 'closed', attempt: 2, permissionMode: 'auto', payer: 'claude', interactive: true,
+    plan: { name: 'pruning', path: 'docs/plans/pruning.md' }, revision: 'a1b2c3', level: 'tier unknown, effort unknown',
+    version: 'test', live: false, former: [], handover: null,
     go: { ...GO, gate: 'G1', note: 'made up', at: T + 10 }, launchedAt: T + 20, closedAt: T + 100,
     worktree: { path: '/made/up/worktrees/S2', branch: 'S2', base: 'a0', state: 'removed' },
     task: { state: 'done', failures: 1, start: 'a0', checked: 'c3', results: '{"c3":{"green":true}}', at: T + 70 },
     gates: [{
       gate: 'G2', type: 'arbitration', state: 'decided', question: 'Which graft for the old trees?', answer: 'Whip',
-      note: 'the short one', at: T + 30, session: 'S2',
+      note: 'the short one', at: T + 30, session: 'S2', options: null, byJorch: false,
     }],
     integrations: [
       { state: 'refused', head: 'c3', expected: null, merge: null, evidence: 'not json', at: T + 80 },
@@ -92,8 +95,9 @@ test('run: a run that has only started', (t) => {
   addGo(registry);
   addEvent(registry, T + 20, 'S1', 'launch', 'S2');
   assert.deepEqual(read(t, registry), {
-    address: 'S2', name: 'RUN-S2', stored: 'launched', observed: null, attempt: 0, permissionMode: 'auto', payer: 'claude', interactive: false,
-    plan: { name: 'pruning', path: 'docs/plans/pruning.md' }, revision: 'a1b2c3', version: 'test', live: true, former: [], handover: null,
+    address: 'S2', name: 'RUN-S2', stored: 'launched', observed: null, shown: 'launched', attempt: 0, permissionMode: 'auto', payer: 'claude', interactive: false,
+    plan: { name: 'pruning', path: 'docs/plans/pruning.md' }, revision: 'a1b2c3', level: 'tier unknown, effort unknown',
+    version: 'test', live: true, former: [], handover: null,
     go: { ...GO, gate: 'G1', at: T + 10 }, launchedAt: T + 20, closedAt: null,
     worktree: { path: '/made/up/worktrees/S2', branch: 'S2', base: 'a0', state: 'wanted' },
     task: { state: 'todo', failures: 0, start: null, checked: null, results: '{}', at: null },
@@ -303,7 +307,7 @@ test('server: another outcome than ok is 503 with its status, and the server sta
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(process.argv[1]);
     db.exec('PRAGMA cache_size = 1; BEGIN IMMEDIATE');
-    const insert = db.prepare("INSERT INTO repo VALUES (?, 'dev')");
+    const insert = db.prepare("INSERT INTO repo (path, trunk) VALUES (?, 'dev')");
     for (let i = 0; i < 2000; i += 1) insert.run(String(i).padEnd(500, 'x'));
     process.kill(process.pid, 'SIGKILL');`;
   spawnSync(process.execPath, ['-e', script, registry.file], { timeout: 60_000 });

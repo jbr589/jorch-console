@@ -64,13 +64,33 @@ export const LIVE_MARKS: Record<string, readonly [glyph: string, tone: Tone, wor
   'connection.no-registry': ['○', 'idle', 'No registry'],
   'connection.other-schema': ['≠', 'blocked', 'Other schema'],
   'connection.unreadable': ['▲', 'failed', 'Unreadable registry'],
+  'connection.busy': ['⊠', 'blocked', 'Registry busy'],
+  'connection.out-of-date': ['«', 'blocked', 'Page out of date'],
 
   // A dead session that another one is about to relieve: the sign of `orchestrator.handing-over` above.
   'session.handing-over': ['◐', 'awaiting-ci', 'Handover in progress'],
 
+  // Of an `active` session that is not known to work.
+  'session.at-rest': ['‖', 'idle', 'At rest'],
+  'session.silent': ['~', 'stopped', 'Silent'],
+  'session.turn-unknown': ['?', 'unknown', 'Unknown'],
+
+  // A go or a closure asked without a question on screen: it waits for nobody.
+  'gate.announced': ['◇', 'idle', 'announced'],
+
+  'group.waiting': ['◆', 'blocked', 'for you'],
+  'group.stuck': ['!!', 'failed', 'stuck'],
+  'group.working': ['▶', 'working', 'working'],
+  'group.at-rest': ['‖', 'idle', 'at rest'],
+  'group.queue': ['≡', 'awaiting-ci', 'queued'],
+
   'cause.failed-start': ['!', 'failed', 'Start failed'],
   'cause.failed-twice': ['!!', 'failed', 'Failed twice'],
   'cause.decision': ['⇢', 'awaiting-close', 'Decision to apply'],
+
+  // Of a run whose plan asks the yes of the human before its merge. Neither is a failure.
+  'run.waits-for-yes': ['◆', 'blocked', 'Waits for your yes, not merged'],
+  'run.not-accepted': ['○', 'idle', 'Not merged: your yes was missing'],
 
   'verdict.done': ['✓', 'done', 'done'],
   'verdict.blocked': ['▲', 'blocked', 'blocked'],

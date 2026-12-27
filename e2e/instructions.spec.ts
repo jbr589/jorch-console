@@ -20,11 +20,16 @@ test.afterEach(() => cleanups.splice(0).reverse().forEach((cleanup) => cleanup()
 
 const group = (page: Page, name: string) => page.getByRole('region', { name: new RegExp(`^${name}:`) });
 const instructions = (page: Page) => group(page, 'Instructions in force');
-const entries = (page: Page, name: string) => group(page, name).getByRole('listitem');
+const entries = (page: Page, name: string) => group(page, name).locator(':scope > ul > li');
 const entry = (page: Page, name: string, text: string) => entries(page, name).filter({ hasText: text });
 const lines = async (page: Page, name: string, text: string) =>
   (await entry(page, name, text).locator('h3, p, pre').allInnerTexts()).map((line) => line.replace(/\s+/g, ' ').trim()
     .replace(/(Since:|acknowledged) \d.*? ago/, '$1 <time>'));
+
+/** Opens the sessions of each instruction, which are folded. */
+const unfold = async (page: Page) => {
+  for (const one of await instructions(page).locator('summary').all()) await one.click();
+};
 
 /** As a mouse does: both ends of the selection inside the text, not on an element around it. */
 const select = (within: Locator, text: string) => within.evaluate((element, text) => {
@@ -53,20 +58,21 @@ const late = (registry: any, address: string, id: number, instruction: string) =
   addNotice(registry, 'H', 'late', address, { id });
 };
 
-test('D1: the group comes after Waiting for you, one entry by instruction with every field; without any it is not there', async ({ page, live }) => {
+test('D1: the group comes after At rest, one entry by instruction with every field; without any it is not there', async ({ page, live }) => {
   await show(page, live, (registry) => run(registry, 2));
   await expect(instructions(page)).toHaveCount(0);
-  await expect(page.locator('#content h2')).toHaveCount(5);
+  await expect(page.locator('#content h2')).toHaveCount(6);
   addInstruction(live.registry, 2, { scope: 'repo', targets: JSON.stringify([REPO]), blocks: 'integration' });
   addInstruction(live.registry, 1, { words: 'First line.\nSecond line.', ends: 9e12 });
   addInstruction(live.registry, 3, { scope: 'plans', targets: '[2]', blocks: 'push' });
   addInstruction(live.registry, 4, { blocks: 'all' });
   addInstruction(live.registry, 5, { blocks: 'none' });
   await expect(entries(page, 'Instructions in force')).toHaveCount(5);
-  await expect(page.locator('#content h2')).toHaveText([/^Waiting/, 'Instructions in force: 5', /^Stuck/, /^Running/, /^Queue/, /^Recently/]);
+  await expect(page.locator('#content h2')).toHaveText([/^Waiting/, /^Stuck/, /^Working/, /^At rest/, 'Instructions in force: 5', /^Queue/, /^Recently/]);
   await expect(entries(page, 'Instructions in force').locator('h3')).toHaveText([1, 2, 3, 4, 5].map((id) => new RegExp(`^I${id} ■In force$`)));
   // `toHaveText` would take a new line for a space.
   await expect.poll(() => entry(page, 'Instructions in force', 'I1').locator('p.text').innerText()).toBe('First line.\nSecond line.');
+  await unfold(page);
   const sessions = ['S1 MAIN: not acknowledged yet', 'S2 RUN-S2: not acknowledged yet'];
   const whole = async (id: number, to: string, blocks: string, until: string | RegExp, scoped = sessions) => {
     const [, , since, ...rest] = await lines(page, 'Instructions in force', `I${id}`);
@@ -90,9 +96,9 @@ test.describe('on schema 2', () => {
   test('D1: the group is not there', async ({ page, live }) => {
     // The registry of the fixture, with its live run.
     await open(page, `${live.url}/sessions`, 'dark');
-    await expect(group(page, 'Running')).toContainText('RUN-S2');
+    await expect(group(page, 'Working')).toContainText('RUN-S2');
     await expect(instructions(page)).toHaveCount(0);
-    await expect(page.locator('#content h2')).toHaveCount(5);
+    await expect(page.locator('#content h2')).toHaveCount(6);
   });
 });
 
@@ -126,33 +132,39 @@ test('D3: each open session of the scope has acknowledged, has nothing to acknow
     addAcknowledgement(registry, 1, 'S3', { refused_at: T });
     addInstruction(registry, 2, { scope: 'plans', targets: '[6]' });
   });
+  await unfold(page);
   expect((await lines(page, 'Instructions in force', 'I1')).slice(6)).toEqual([
     'S1 MAIN: not acknowledged yet', 'S2 RUN-S2: acknowledged <time>', 'S3 RUN-S3: not acknowledged yet', 'S4 RUN-S4: nothing to acknowledge',
   ]);
   await expect(entry(page, 'Instructions in force', 'I2')).toContainText('No open session is in its scope.');
 });
 
-test('D4, D5: what an instruction holds says which and until when, and waits for nobody', async ({ page, live }) => {
-  const repo: Repo = makeRepo(t);
-  await show(page, live, (registry) => {
-    addQueued(registry, 1, 'pruning', { repo: repo.dir, revision: repo.plan('pruning') });
-    run(registry, 2, { process: dead() });
+// Before schema 6, the made-up folder of the orchestrator, which does not exist, is no matter.
+test.describe('on schema 5', () => {
+  test.use({ schema: 5 });
+
+  test('D4, D5: what an instruction holds says which and until when, and waits for nobody', async ({ page, live }) => {
+    const repo: Repo = makeRepo(t);
+    await show(page, live, (registry) => {
+      addQueued(registry, 1, 'pruning', { repo: repo.dir, revision: repo.plan('pruning') });
+      run(registry, 2, { process: dead() });
+    });
+    const queued = entry(page, 'Queue', 'pruning');
+    const stuck = entry(page, 'Stuck', 'RUN-S2');
+    await expect(queued).toContainText('Can start');
+    addInstruction(live.registry, 3);
+    const held = 'Next: nobody until it ends: jorch refuses the launch to the orchestrator.';
+    await expect(queued.locator('h3')).toHaveText(/^pruning ■Held by an instruction$/);
+    await expect(queued).toContainText(`Waits for: the end of instruction I3, in force ${LIFT}. ${held}`);
+    const refused = 'Your instruction I3 is in force: jorch refuses to let the orchestrator resume it,';
+    await expect(stuck).toContainText(`${refused} ${LIFT}.`);
+    await expect(stuck).toContainText('■Interrupted');
+    await expect(stuck).toContainText('Next: the orchestrator');
+    await expect(entries(page, 'Waiting for you')).toHaveText('Nothing waits for you.');
+    live.registry.exec('UPDATE instruction SET ends = 9000000000000');
+    await expect(queued).toContainText(/I3, in force until \d.*\d\. Next: nobody/);
+    await expect(stuck).toContainText(/resume it, until \d.*\d\./);
   });
-  const queued = entry(page, 'Queue', 'pruning');
-  const stuck = entry(page, 'Stuck', 'RUN-S2');
-  await expect(queued).toContainText('Can start');
-  addInstruction(live.registry, 3);
-  const held = 'Next: nobody until it ends: jorch refuses the launch to the orchestrator.';
-  await expect(queued.locator('h3')).toHaveText(/^pruning ■Held by an instruction$/);
-  await expect(queued).toContainText(`Waits for: the end of instruction I3, in force ${LIFT}. ${held}`);
-  const refused = 'Your instruction I3 is in force: jorch refuses to let the orchestrator resume it,';
-  await expect(stuck).toContainText(`${refused} ${LIFT}.`);
-  await expect(stuck).toContainText('■Interrupted');
-  await expect(stuck).toContainText('Next: the orchestrator');
-  await expect(entries(page, 'Waiting for you')).toHaveText('Nothing waits for you.');
-  live.registry.exec('UPDATE instruction SET ends = 9000000000000');
-  await expect(queued).toContainText(/I3, in force until \d.*\d\. Next: nobody/);
-  await expect(stuck).toContainText(/resume it, until \d.*\d\./);
 });
 
 test('D6: a session that is late waits last, is counted and announced once, and leaves', async ({ page, live }) => {
@@ -167,7 +179,7 @@ test('D6: a session that is late waits last, is counted and announced once, and 
   addGate(live.registry, 'S2', { plan: 2 });
   addNotice(live.registry, 'H', 'late', 'S2', { id: 12 });
   const waits = entries(page, 'Waiting for you');
-  await expect(waits).toHaveText([/^G1/, /^S2 RUN-S2/]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./, /^S2 RUN-S2(?! asks)/]);
   await expect(page).toHaveTitle(`(2) ${TITLE}`);
   expect(await lines(page, 'Waiting for you', 'RUN-S2 !')).toEqual([
     'S2 RUN-S2 ! Not acknowledged', 'Late to acknowledge: I1, I2. Since: <time>.', 'You: look at the window of this session.',
@@ -188,7 +200,7 @@ test('D6: a session that is late waits last, is counted and announced once, and 
     'It is the orchestrator: the notice may be about something else as well, such as a report that it has not read. Read jorch status first.');
   await expect(page).toHaveTitle(`(3) ${TITLE}`);
   live.registry.exec(`UPDATE notice SET handled = 1 WHERE kind = 'late'`);
-  await expect(waits).toHaveText([/^G1/]);
+  await expect(waits).toHaveText([/^S2 RUN-S2 asks you[^]*G1\./]);
   await expect(page).toHaveTitle(`(1) ${TITLE}`);
 });
 
@@ -241,7 +253,8 @@ test('D8: an update moves neither the focus nor a selected text in the group', a
     addInstruction(registry, 2);
     addInstruction(registry, 3);
   });
-  const link = group(page, 'Running').getByRole('link', { name: 'S3 RUN-S3' });
+  await unfold(page);
+  const link = group(page, 'Working').getByRole('link', { name: 'S3 RUN-S3' });
   await link.focus();
   const line = entry(page, 'Instructions in force', 'I3').locator('p').filter({ hasText: 'S3 RUN-S3' });
   await select(line, 'RUN-S3');
@@ -280,14 +293,17 @@ test('D8: what a session is late for stays selected while the time since then ch
 
 test('D8: a selected time stays while the duration after it changes', async ({ page, live }) => {
   await page.clock.install();
+  // Recent: a duration of days would not change within the test.
+  const at = Date.now() - 5 * 60_000;
   await show(page, live, (registry) => {
     run(registry, 2);
-    addInstruction(registry, 1);
-    addAcknowledgement(registry, 1, 'S2');
+    addInstruction(registry, 1, { at });
+    addAcknowledgement(registry, 1, 'S2', { acknowledged_at: at });
     addInstruction(registry, 2);
     registry.exec('UPDATE instruction SET at = NULL WHERE id = 2');
   });
   await expect(entry(page, 'Instructions in force', 'I2')).toContainText('Since: unknown.');
+  await unfold(page);
   const one = entry(page, 'Instructions in force', 'I1');
   for (const [before, filter] of [['Since: ', 'Since:'], ['acknowledged ', 'S2 RUN-S2']]) {
     const line = one.locator('p').filter({ hasText: filter });
@@ -324,7 +340,7 @@ for (const theme of THEMES) {
       }, theme);
       await expect(entries(page, 'Queue')).toContainText(['Held by an instruction']);
       await expect(entry(page, 'Stuck', 'RUN-S3')).toContainText('Your instruction I1');
-      for (const name of ['Waiting for you', 'Instructions in force', 'Stuck', 'Running', 'Recently closed']) {
+      for (const name of ['Waiting for you', 'Instructions in force', 'Stuck', 'Working', 'Recently closed']) {
         await expect(group(page, name).getByRole('heading', { level: 2 })).not.toContainText(/: (0|unknown)$/);
       }
       const violations = (await new AxeBuilder({ page: page as never }).analyze()).violations

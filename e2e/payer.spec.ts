@@ -10,7 +10,7 @@ const cleanups: (() => void)[] = [];
 test.afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
 const group = (page: Page, name: string) => page.getByRole('region', { name: new RegExp(`^${name}:`) });
-const entry = (page: Page, name: string, text: string) => group(page, name).getByRole('listitem').filter({ hasText: text });
+const entry = (page: Page, name: string, text: string) => group(page, name).locator(':scope > ul > li').filter({ hasText: text });
 const PLACE = '--api-key-file <the same key file>';
 const NOTE = 'The API key of the orchestrator S1 pays for the new sessions. Put the path of its file, between quotes, in the place of '
   + '<the same key file>: jorch export gives it, as the key_file of S1. Without this option, the Claude Code account pays from then on.';
@@ -28,8 +28,8 @@ async function show(page: Page, live: Live, { gone = false, theme = 'dark' as 'd
 
 test('each open session says who pays it, in words and without a sign', async ({ page, live }) => {
   await show(page, live);
-  for (const [name, session, payer] of [['Running', 'MAIN', 'API key'], ['Running', 'RUN-S2', 'API key'],
-    ['Running', 'WALK', 'Claude Code account'], ['Stuck', 'CHAT', 'API key']]) {
+  for (const [name, session, payer] of [['Working', 'MAIN', 'API key'], ['Working', 'RUN-S2', 'API key'],
+    ['Working', 'WALK', 'Claude Code account'], ['Stuck', 'CHAT', 'API key']]) {
     const line = entry(page, name, session).getByText('Paid by:');
     await expect(line).toHaveText(`Paid by: ${payer}`);
     // Not by a colour: the line is a text as those around it.
@@ -72,13 +72,18 @@ test('after a start of the orchestrator that was cut, the entry names the one wh
   await expect(waiting.locator('pre')).toHaveText(`jorch start ${REPO} --permission-mode auto ${PLACE} --replace`);
 });
 
-test('so has the command of a plan that waits for a new go, with the orchestrator alive', async ({ page, live }) => {
-  const repo = makeRepo({ after: (cleanup: () => void) => cleanups.push(cleanup) });
-  await show(page, live);
-  addQueued(live.registry, 9, 'grafting', { repo: repo.dir, revision: 'a1b2c3' });
-  const waiting = entry(page, 'Waiting for you', 'Plan grafting');
-  await expect(waiting.locator('pre')).toHaveText(`jorch start ${repo.dir} --permission-mode auto ${PLACE} --replace`);
-  await expect(waiting).toContainText(NOTE);
+// Before schema 6, a new go is asked by an orchestrator of the repository of the plan alone.
+test.describe('on schema 5', () => {
+  test.use({ schema: 5 });
+
+  test('so has the command of a plan that waits for a new go, with the orchestrator alive', async ({ page, live }) => {
+    const repo = makeRepo({ after: (cleanup: () => void) => cleanups.push(cleanup) });
+    await show(page, live);
+    addQueued(live.registry, 9, 'grafting', { repo: repo.dir, revision: 'a1b2c3' });
+    const waiting = entry(page, 'Waiting for you', 'Plan grafting');
+    await expect(waiting.locator('pre')).toHaveText([`jorch start ${repo.dir} --permission-mode auto ${PLACE} --replace`, 'jorch gate withdraw grafting']);
+    await expect(waiting).toContainText(NOTE);
+  });
 });
 
 for (const theme of THEMES) {

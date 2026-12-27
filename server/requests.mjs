@@ -1,5 +1,5 @@
 // The requests between sessions and the notes of the plans, from the rows of schema 3.
-const KEPT = 4000; // characters: a text of a request or of a note has no greatest length, and each message is whole
+const KEPT = 4000; // characters: a text of a request or of a note has no greatest length, and a message may carry each one
 const NOTES = 5;
 
 /** The rows, in the transaction of the reader, with the sessions that they name, closed ones included. */
@@ -10,17 +10,21 @@ export function requestRows({ all, get }) {
     JOIN note ON note.id = last.note WHERE last.place <= ${NOTES} ORDER BY note.id DESC`);
   const named = new Set([...requests.flatMap((one) => [one.sender, one.addressee]), ...notes.map((one) => one.author)]);
   // A session has one run at most, which is so its last one.
-  const parties = new Map([...named].map((address) => [address, get(`SELECT session.name, session.state, plan.name AS plan
+  const parties = new Map([...named].map((address) => [address, get(`SELECT session.name, session.state, session.repo, session.type,
+    plan.name AS plan, plan.repo AS planRepo
     FROM session LEFT JOIN run ON run.session = session.address LEFT JOIN plan ON plan.id = run.plan
     WHERE session.address = ?`, address)]));
   return { requests, notes, parties };
 }
 
 // `S0` is the role of the orchestrator, not a session: it has no row.
-function party(parties, address) {
+function party(parties, address, names) {
   if (address === 'S0') return { address: null, name: null, plan: null, closed: false };
   const session = parties.get(address);
-  return { address, name: session?.name ?? null, plan: session?.plan ?? null, closed: session?.state === 'closed' };
+  return {
+    address, name: session ? names.session(session) : null, closed: session?.state === 'closed',
+    plan: session?.plan == null ? null : names.plan(session.planRepo, session.plan),
+  };
 }
 
 // By characters, so that none is cut in two.
@@ -30,9 +34,11 @@ function cut(text) {
 }
 
 /** As the page shows them; `living` is the orchestrator, when it is there. */
-export const openRequests = ({ requests, parties }, living, now) => requests.map((one) => ({
-  id: `Q${one.id}`, type: one.type, text: cut(one.text), object: one.object, from: party(parties, one.sender),
-  to: party(parties, one.addressee), since: one.at, deadline: one.deadline, overdue: now >= one.deadline,
+export const openRequests = ({ requests, parties }, living, now, names) => requests.map((one) => ({
+  id: `Q${one.id}`, type: one.type, text: cut(one.text),
+  // With a revision, the object is the file of a repository.
+  object: one.object !== null && one.revision !== null ? names.plan(one.repo, one.object) : one.object,
+  from: party(parties, one.sender, names), to: party(parties, one.addressee, names), since: one.at, deadline: one.deadline, overdue: now >= one.deadline,
   next: one.addressee !== 'S0' ? 'addressee' : living ? 'orchestrator' : 'restart',
 }));
 
@@ -44,10 +50,10 @@ export const requestWaits = (requests, notices, living) => requests.flatMap(({ i
 });
 
 /** The number of notes of the plan `id`, and its last ones, the latest first. */
-export function notesOf({ notes, parties }, id) {
+export function notesOf({ notes, parties }, id, names) {
   const last = notes.filter((one) => one.plan === id);
   return {
     count: last[0]?.total ?? 0,
-    last: last.map((one) => ({ id: one.id, from: one.author === 'H' ? null : party(parties, one.author), at: one.at, text: cut(one.text) })),
+    last: last.map((one) => ({ id: one.id, from: one.author === 'H' ? null : party(parties, one.author, names), at: one.at, text: cut(one.text) })),
   };
 }

@@ -28,8 +28,8 @@ function overview(t, registry) {
 }
 
 /** A registry with its orchestrator and, in a git repository, the plan `pruning` in the queue. */
-function waiting(t, { requires = '', gone = false, text } = {}) {
-  const registry = makeRegistry(t);
+function waiting(t, { requires = '', gone = false, text, schema } = {}) {
+  const registry = makeRegistry(t, { schema });
   orchestrator(registry, { gone });
   const repo = makeRepo(t);
   const revision = repo.plan('pruning', requires, text);
@@ -123,7 +123,7 @@ test('queue: every field of an entry', (t) => {
   const { registry, repo } = waiting(t);
   assert.deepEqual(overview(t, registry).queue, [{
     repo: repo.dir, name: 'pruning', path: 'docs/plans/pruning.md', since: T, wait: null, problem: null, requires: [], held: null,
-    next: 'orchestrator', told: null,
+    next: 'orchestrator', told: null, level: null,
   }]);
 });
 
@@ -144,7 +144,7 @@ test('queue: in the order of the last go given, then by number; a plan in anothe
 });
 
 test('wait: changed, for another revision on the trunk, a file or a branch that is not there', (t) => {
-  const { registry, repo } = waiting(t);
+  const { registry, repo } = waiting(t, { schema: 5 });
   repo.plan('pruning', '', '---\nrequires: \n---\nanother text\n');
   assert.deepEqual(told(entry(t, registry)), ['changed', 'human', null, []]);
   const gone = 'there is no docs/plans/pruning.md on dev, or no branch dev';
@@ -163,7 +163,7 @@ test('wait: changed by the trunk of the registry only, not by the checkout', (t)
 });
 
 test('wait: unreadable, with what stops the read named', (t) => {
-  const { registry, repo, revision } = waiting(t);
+  const { registry, repo, revision } = waiting(t, { schema: 5 });
   const problem = () => {
     const [wait, next, what] = told(entry(t, registry));
     assert.deepEqual([wait, next], ['unreadable', 'human']);
@@ -250,7 +250,7 @@ test('wait: unreadable comes before the setting and before no free slot', (t) =>
 });
 
 test('waiting: the setting first, then the orchestrator, the gates and the plans that only the human can start', (t) => {
-  const { registry, repo } = waiting(t, { gone: true });
+  const { registry, repo } = waiting(t, { gone: true, schema: 5 });
   repo.plan('pruning', 'other');
   // Of its two prerequisites, one is only not done: the entry names the abandoned one.
   addQueued(registry, 2, 'sowing', { repo: repo.dir, revision: repo.plan('sowing', 'weeding, liming') });
@@ -268,17 +268,17 @@ test('waiting: the setting first, then the orchestrator, the gates and the plans
   assert.deepEqual(plans(value), [
     {
       kind: 'plan', repo: repo.dir, name: 'pruning', path: 'docs/plans/pruning.md', cause: 'changed', requires: [], since: T,
-      problem: null, keyed: null, command,
+      problem: null, tell: null, keyed: null, command,
     },
     {
       kind: 'plan', repo: repo.dir, name: 'sowing', path: 'docs/plans/sowing.md', cause: 'prerequisite', requires: ['weeding'],
-      since: T + 2, problem: null, keyed: null, command,
+      since: T + 2, problem: null, tell: null, keyed: null, command,
     },
   ]);
 });
 
 test('waiting: the command names the repository of the plan, quoted, also without any former orchestrator', (t) => {
-  const registry = makeRegistry(t);
+  const registry = makeRegistry(t, { schema: 5 });
   const repo = `${temporary(t)}/no such repository`;
   addQueued(registry, 1, 'pruning', { repo, revision: 'a1' });
   const [plan] = plans(overview(t, registry));
@@ -286,7 +286,7 @@ test('waiting: the command names the repository of the plan, quoted, also withou
 });
 
 test('waiting: two plans of one name in two repositories each have their entry, with their own command', (t) => {
-  const { registry, repo } = waiting(t);
+  const { registry, repo } = waiting(t, { schema: 5 });
   const other = makeRepo(t);
   addQueued(registry, 2, 'pruning', { repo: other.dir, revision: other.plan('pruning') });
   repo.plan('pruning', 'a');
@@ -316,7 +316,7 @@ test('waiting: no entry for a changed plan or an abandoned prerequisite while th
 });
 
 test('waiting: a go asked by a session that no longer waits hides nothing, and an unreadable plan is never hidden', (t) => {
-  const { registry, repo } = waiting(t, { gone: true });
+  const { registry, repo } = waiting(t, { gone: true, schema: 5 });
   repo.plan('pruning', 'other');
   addGate(registry, 'S1', { plan: 1, type: 'go', subject: '', question: 'Go?' });
   assert.equal(plans(overview(t, registry)).length, 1);
@@ -326,6 +326,165 @@ test('waiting: a go asked by a session that no longer waits hides nothing, and a
   assert.deepEqual(plans(overview(t, registry)).map((one) => one.cause), ['unreadable']);
   registry.exec(`UPDATE gate SET tool_use = 'call-1'`);
   assert.deepEqual(plans(overview(t, registry)).map((one) => one.cause), ['unreadable']);
+});
+
+test('D3: how to have a new go asked, for a plan and for a run, by the repository of the last orchestrator and its state', (t) => {
+  const situation = (same) => {
+    const { registry } = waiting(t, { schema: 5 });
+    // The queued `pruning` has changed, and the run of `plan-2`, in the same repository, has lost its go.
+    live(registry, 2, { process: dead() });
+    registry.exec(`UPDATE plan SET state = 'no go', repo = (SELECT repo FROM plan WHERE id = 1) WHERE id = 2`);
+    registry.exec(`UPDATE plan SET revision = 'a1' WHERE id = 1`);
+    if (same) registry.exec(`UPDATE session SET repo = (SELECT repo FROM plan WHERE id = 1) WHERE type = 'orchestrator'`);
+    return registry;
+  };
+  const gone = (registry) => registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
+  // Its window is gone while it hands its job over to S9.
+  const handingOver = (registry) => {
+    gone(registry);
+    addSession(registry, 'S9', { name: 'MAIN', type: 'orchestrator' });
+    made.addHandover(registry, 'S1', 'S9');
+    registry.exec("UPDATE lease SET state = 'handing-over'");
+  };
+  const tell = { address: 'S1', name: 'MAIN' };
+  for (const [name, same, change, expected] of [
+    ['the same, there', true, () => {}, { tell, command: false }],
+    ['the same, gone', true, gone, { tell: null, command: false }],
+    ['the same, handing over without its window', true, handingOver, { tell: null, command: false }],
+    ['another one, there', false, () => {}, { tell: null, command: true }],
+    ['another one, gone', false, gone, { tell: null, command: true }],
+  ]) {
+    const registry = situation(same);
+    change(registry);
+    const entries = overview(t, registry).waiting.filter((one) => ['no-go', 'plan'].includes(one.kind));
+    assert.deepEqual(entries.map((one) => one.kind), ['no-go', 'plan'], name);
+    for (const one of entries) {
+      const command = expected.command ? `jorch start ${one.repo} --permission-mode auto --replace` : null;
+      assert.deepEqual([one.tell, one.keyed, one.command], [expected.tell, null, command], `${name}: ${one.kind}`);
+    }
+  }
+});
+
+test('D1: the entry of a run comes after the gates and before the plans of the queue', (t) => {
+  const { registry, repo } = waiting(t, { schema: 5 });
+  repo.plan('pruning', 'other');
+  live(registry, 2, { process: dead() });
+  registry.exec(`UPDATE plan SET state = 'no go' WHERE id = 2`);
+  live(registry, 3);
+  addGate(registry, 'S3', { plan: 3 });
+  assert.deepEqual(overview(t, registry).waiting.map((one) => one.kind), ['gate', 'no-go', 'plan']);
+});
+
+/** What becomes of the run in `S<id>`. */
+const RUNS = {
+  'goes on': () => {},
+  'waits by a gate': (registry, id) => addGate(registry, `S${id}`, { plan: id }),
+  'waits by a gate answered': (registry, id) => addGate(registry, `S${id}`, { plan: id, tool_use: 'call-1' }),
+  'waits by a dialog': (registry, id) => registry.exec(`UPDATE session SET dialog = '{}' WHERE address = 'S${id}'`),
+  'waits by a missing go': (registry, id) => {
+    registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S${id}'`);
+    registry.exec(`UPDATE plan SET state = 'no go' WHERE id = ${id}`);
+  },
+  'has reported blocked without its go': (registry, id) => {
+    registry.exec(`UPDATE session SET state = 'reported' WHERE address = 'S${id}'`);
+    registry.exec(`UPDATE plan SET state = 'no go' WHERE id = ${id}`);
+    made.addReport(registry, `S${id}`, 'blocked');
+  },
+  'is dead': (registry, id) => registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S${id}'`),
+  'failed twice': (registry, id) => registry.exec(`UPDATE task SET state = 'failed', failures = 2 WHERE run = ${id}`),
+  'failed twice with a dialog': (registry, id) => {
+    RUNS['failed twice'](registry, id);
+    RUNS['waits by a dialog'](registry, id);
+  },
+  'is to be closed': (registry, id) => {
+    registry.exec(`UPDATE session SET state = 'reported' WHERE address = 'S${id}'`);
+    registry.exec(`UPDATE plan SET state = 'done' WHERE id = ${id}`);
+    made.addReport(registry, `S${id}`, 'done', 'none');
+  },
+  // Of both kinds.
+  'is to be closed, its closure asked': (registry, id) => {
+    RUNS['is to be closed'](registry, id);
+    addGate(registry, `S${id}`, { plan: id, ...made.CLOSURE, target: `S${id}`, state: 'asked' });
+  },
+};
+
+/** Who is next for a plan that waits for one of `slots`, held by a run for each of `runs`, in S2 and after. */
+function freed(t, runs, { slots = 2, gone = false } = {}) {
+  const { registry } = waiting(t, { gone });
+  config(registry, `{"slots":${slots}}`);
+  runs.forEach((name, index) => {
+    live(registry, index + 2);
+    RUNS[name](registry, index + 2);
+  });
+  const value = overview(t, registry);
+  assert.equal(value.queue[0].wait, 'no-slot', runs.join(', '));
+  assert.deepEqual(plans(value), [], 'a plan that waits for a slot has no entry');
+  return value.queue[0].next;
+}
+
+for (const [name, cases] of [
+  ['runs that go on free a slot by themselves', [[['goes on', 'goes on'], 'nobody'], [['waits by a gate', 'goes on'], 'nobody']]],
+  ['as many runs as slots that wait for the human: you', [
+    [['waits by a gate', 'waits by a dialog'], 'human'], [['waits by a missing go', 'waits by a gate answered'], 'human'],
+    [['has reported blocked without its go', 'waits by a gate'], 'human'], [['failed twice with a dialog', 'waits by a gate'], 'human'],
+  ]],
+  ['one for the human and one for the orchestrator: the orchestrator', [
+    [['waits by a gate', 'is dead'], 'orchestrator'], [['waits by a gate', 'is to be closed'], 'orchestrator'],
+  ]],
+  ['more runs than slots', [
+    [['goes on', 'goes on', 'goes on'], 'nobody'], [['waits by a gate', 'waits by a dialog', 'goes on'], 'human'],
+    [['waits by a gate', 'is dead', 'goes on'], 'orchestrator'],
+  ]],
+  ['a run that failed twice, without its question yet, is of neither kind', [
+    [['failed twice', 'waits by a gate'], 'nobody'], [['failed twice', 'is dead'], 'nobody'],
+  ]],
+  ['a run of both kinds is counted once', [[['is to be closed, its closure asked', 'goes on'], 'nobody']]],
+]) {
+  test(`D4: ${name}`, (t) => {
+    for (const [runs, next] of cases) assert.equal(freed(t, runs), next, runs.join(', '));
+  });
+}
+
+test('D4: with one slot, a run that is to be closed waits for the orchestrator, one blocked without its go for the human', (t) => {
+  assert.equal(freed(t, ['is to be closed'], { slots: 1 }), 'orchestrator');
+  assert.equal(freed(t, ['has reported blocked without its go'], { slots: 1 }), 'human');
+});
+
+test('D4: without an orchestrator, nobody closes a run: restart it, unless the human is needed for all the slots', (t) => {
+  for (const [runs, next] of [
+    [['goes on', 'goes on'], 'restart'], [['waits by a gate', 'is dead'], 'restart'], [['is to be closed', 'goes on'], 'restart'],
+    [['waits by a missing go', 'waits by a missing go'], 'human'],
+  ]) assert.equal(freed(t, runs, { gone: true }), next, runs.join(', '));
+});
+
+test('D3: an answer not judged yet counts for the human, but for a session that is dead for the orchestrator', (t) => {
+  const answered = (registry, id) => addGate(registry, `S${id}`, { plan: id, answer: 'Whip', tool_use: 'call-1', decided_at: T + 10 });
+  const next = (session) => {
+    const { registry } = waiting(t);
+    config(registry, '{"slots":1}');
+    live(registry, 2, session);
+    answered(registry, 2);
+    return overview(t, registry).queue[0].next;
+  };
+  assert.equal(next({}), 'human');
+  assert.equal(next({ process: dead() }), 'orchestrator');
+});
+
+test('D4: a run that jorch is closing counts for the orchestrator, though it is not stuck', (t) => {
+  const next = ({ gone = false, answered = false, row = {} } = {}) => {
+    const { registry } = waiting(t, { gone });
+    config(registry, '{"slots":1}');
+    live(registry, 2, { state: 'reported', turn: 0, process: dead(), ...row });
+    made.addReport(registry, 'S2', 'blocked');
+    addGate(registry, 'S2', { plan: 2, ...made.CLOSURE, answer: 'Close it (Recommended)', decision: 'close', decided_at: T + 60 });
+    if (answered) addGate(registry, 'S2', { plan: 2, answer: 'Whip', tool_use: 'call-1', decided_at: T + 10 });
+    const value = overview(t, registry);
+    assert.deepEqual(value.stuck, []);
+    return value.queue[0].next;
+  };
+  assert.equal(next(), 'orchestrator');
+  assert.equal(next({ answered: true }), 'orchestrator');
+  assert.equal(next({ gone: true, row: { deadline: 9_000_000_000_000 } }), 'restart');
 });
 
 test('told: when the last slot-free names the plan, by its exact number, open or handled', (t) => {
@@ -359,7 +518,7 @@ test('plans: the live runs first, by name, then the queue in its order, then the
 });
 
 test('git: two reads only, outside the transaction, with their environment, a text read once, and not that of a failed read', (t) => {
-  const { registry, repo, revision } = waiting(t);
+  const { registry, repo, revision } = waiting(t, { schema: 5 });
   const log = join(temporary(t), 'log');
   const fail = `${log}.fail`;
   // It tells how it is called, and writes in the registry, which a transaction still open would refuse.
@@ -417,7 +576,7 @@ test('git: a read creates and changes no file of the repository, nor of the fold
 });
 
 test('git: a call is waited for, then given up after 3 seconds, and its repository left alone for a minute', (t) => {
-  const { registry, repo } = waiting(t);
+  const { registry, repo } = waiting(t, { schema: 5 });
   const other = makeRepo(t);
   addQueued(registry, 2, 'sowing', { repo: other.dir, revision: other.plan('sowing') });
   addQueued(registry, 3, 'mulching', { repo: repo.dir, revision: repo.plan('mulching') });

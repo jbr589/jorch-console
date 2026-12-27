@@ -18,10 +18,23 @@ test('signs: those of the specification, each with its word', () => {
     'connection.no-registry': '○ No registry',
     'connection.other-schema': '≠ Other schema',
     'connection.unreadable': '▲ Unreadable registry',
+    'connection.busy': '⊠ Registry busy',
+    'connection.out-of-date': '« Page out of date',
     'session.handing-over': '◐ Handover in progress',
+    'session.at-rest': '‖ At rest',
+    'session.silent': '~ Silent',
+    'session.turn-unknown': '? Unknown',
+    'gate.announced': '◇ announced',
+    'group.waiting': '◆ for you',
+    'group.stuck': '!! stuck',
+    'group.working': '▶ working',
+    'group.at-rest': '‖ at rest',
+    'group.queue': '≡ queued',
     'cause.failed-start': '! Start failed',
     'cause.failed-twice': '!! Failed twice',
     'cause.decision': '⇢ Decision to apply',
+    'run.waits-for-yes': '◆ Waits for your yes, not merged',
+    'run.not-accepted': '○ Not merged: your yes was missing',
     'verdict.done': '✓ done',
     'verdict.blocked': '▲ blocked',
     'verdict.question': '? question',
@@ -49,15 +62,30 @@ test('durations: under a minute, in minutes, then in hours and minutes', () => {
   const minute = 60_000;
   const cases = [
     [0, 'less than 1 min'], [minute - 1, 'less than 1 min'], [minute, '1 min'], [18 * minute + 59_000, '18 min'],
-    [59 * minute, '59 min'], [60 * minute, '1 h 0 min'], [125 * minute, '2 h 5 min'], [50 * 60 * minute, '50 h 0 min'],
+    [59 * minute, '59 min'], [60 * minute, '1 h 0 min'], [125 * minute, '2 h 5 min'],
   ];
   for (const [ms, written] of cases) assert.equal(duration(ms), written, String(ms));
 });
 
-test('times: the time of the day, after its date when it is another day', () => {
+test('D3: durations from 24 hours in days and hours, from 7 days in days only', () => {
+  const hour = 60 * 60_000;
+  const day = 24 * hour;
+  const cases = [
+    [day - 1, '23 h 59 min'], [day, '1 day'], [day + hour - 1, '1 day'], [day + hour, '1 day 1 h'], [2 * day - 1, '1 day 23 h'],
+    [2 * day, '2 days'], [3 * day + 4 * hour + 59 * 60_000, '3 days 4 h'], [7 * day - 1, '6 days 23 h'], [7 * day, '7 days'],
+    [7 * day + 5 * hour, '7 days'], [40 * day + 23 * hour, '40 days'],
+  ];
+  for (const [ms, written] of cases) assert.equal(duration(ms), written, String(ms));
+});
+
+test('D4: times: the time of the day, without seconds unless asked, after its date when it is another day', () => {
   const now = new Date(2026, 11, 23, 14, 0, 0).getTime();
-  assert.equal(time(new Date(2026, 11, 23, 9, 5, 7).getTime(), now), '09:05:07');
-  assert.equal(time(new Date(2026, 11, 22, 23, 59, 59).getTime(), now), '22 Dec 2026, 23:59:59');
+  const today = new Date(2026, 11, 23, 9, 5, 7).getTime();
+  const before = new Date(2026, 11, 22, 23, 59, 59).getTime();
+  assert.equal(time(today, now), '09:05');
+  assert.equal(time(before, now), '22 Dec 2026, 23:59');
+  assert.equal(time(today, now, true), '09:05:07');
+  assert.equal(time(before, now, true), '22 Dec 2026, 23:59:59');
 });
 
 test('pills: a state has its sign and its word, and an unknown word is shown as it is, with the tone unknown', () => {
@@ -75,6 +103,7 @@ test('steps: each one with a time says how long after the previous one that has 
   assert.deepEqual(sinceStepAbove({ ...run, go: null }), { G3: -5000, 'integration 0': 0, 'report S2 2': 2000, closure: 1000 });
   assert.equal(apart(125 * 60_000), '2 h 5 min after the previous step with a time');
   assert.equal(apart(-3 * 60_000), '3 min before the previous step with a time');
+  assert.equal(apart(76 * 60 * 60_000), '3 days 4 h after the previous step with a time');
 });
 
 /** `read` gives what it reads of each text that has the shape, and nothing for the others. */
@@ -102,12 +131,27 @@ test('texts: the evidence of an integration, proven or refused', () => {
   shapes(readEvidence, [
     [json({ review, tests }), { review, tests }],
     [json({ review }), { review, tests: null }],
+    // Others had landed beside the branch: the criterion of the plan was run on the merge too.
+    [json({ review, tests: { ...tests, criterion: true } }), { review, tests: { ...tests, criterion: true } }],
+    // With the yes of the human, when the plan asks it.
+    [json({ review, tests, accepted: 'G12' }), { review, tests, accepted: 'G12' }],
+    [json({ review, accepted: 'G2' }), { review, tests: null, accepted: 'G2' }],
     ['{"code":"not-green","reason":"made up"}', { code: 'not-green', reason: 'made up' }],
+    // The work of others that the merge takes out, by file, or that jorch could not compare.
+    [json({ review, tests, undone: ['a.mjs', 'b.mjs'] }), { review, tests, undone: ['a.mjs', 'b.mjs'] }],
+    [json({ review, accepted: 'G2', undone: ['unknown'] }), { review, tests: null, accepted: 'G2', undone: ['unknown'] }],
   ], [
     null, ...NOT_OBJECTS, '{}', json({ tests }), json({ review, tests, more: 1 }), json({ review: { file: 'a' } }),
     json({ review: { ...review, verdict: 1 } }), json({ review: { ...review, more: '' } }), json({ review, tests: { ran: 2 } }),
     json({ review, tests: { ...tests, ran: '2' } }), json({ review, tests: { ...tests, files: [1] } }), '{"code":"x"}',
     '{"code":1,"reason":"x"}',
+    // What is no gate, or comes with a key that the page does not know, is shown as it is.
+    json({ review, accepted: null }), json({ review, accepted: 2 }), json({ review, accepted: 'G0' }), json({ review, accepted: 'yes' }),
+    json({ review, accepted: ['G2'] }), json({ review, accepted: 'G2 and G3' }), json({ review, accepted: 'G2', more: 1 }),
+    json({ review, tests: { ...tests, criterion: false } }), json({ review, tests: { ...tests, criterion: 'green' } }),
+    json({ review, tests, acceptedBy: 'G2' }), json({ code: 'not-accepted', reason: 'x', accepted: 'G2' }),
+    json({ review, undone: [] }), json({ review, undone: [1] }), json({ review, undone: ['a.mjs', null] }),
+    json({ review, undone: 'a.mjs' }), json({ review, undone: null }), json({ code: 'x', reason: 'y', undone: ['a.mjs'] }),
   ]);
 });
 

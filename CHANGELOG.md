@@ -1,5 +1,96 @@
 # Changes
 
+## [0.2.0]
+
+- **Within reach on a tablet.** A command that Sessions, the page of a run or Ideas gives in a block of its own has a button "Copy", which copies it
+  to the letter; one that a sentence only names has none. When the browser refuses, the page says so and selects the command. For a screen reader,
+  each button is named by its word and its command. On Sessions and Plans, a link to a session is 44 px high to touch. The type of a gate leads to
+  the concept page of the gates, and the name of a plan to its row on Plans.
+- **The focus is not lost on Sessions.** When an update takes away what has it, a link, a button or a summary, it goes to the same link, else to a
+  title: of its entry, of its session where it is now, of its group, or of the page. The page does not scroll.
+- **Ideas: the line to copy stays in view.** It is at the bottom of the window as soon as an idea is ticked, one line for each repository, with how
+  many ideas it sets aside. A sign beside each title shows that it opens, a folded card is lower and says the name of its file only once open, and
+  the filter is a panel like the others.
+- **Schema 6 of the registry**, for several repositories under one orchestrator. The console reads schemas 2 to 7, so it can be installed
+  before jorch is upgraded. Schema 7 keeps what each closed session has cost, which the console does not show yet.
+- **Five numbers in view.** Sessions keeps them under the bar: for you, stuck, working, at rest, queued. Each one leads to its group. Beside
+  the titles, the oldest question, the oldest sign of life, and how many plans of the queue wait for you. In a window less than 30rem high there
+  is no banner.
+- **The number that waits, in the menu.** "Sessions (5)" on every live page, while it is `Live`.
+- **A shorter Sessions, in the order of what matters.** A question, open points and a request of more than ten lines show ten, then "Read all".
+  Instructions in force come after At rest, their sessions folded under how many have acknowledged. From 1200 px wide, Stuck, Working, At rest,
+  Queue and Recently closed are in two columns, and no text is wider than 75 characters. "Last act" is said in words. A closed session says when,
+  and "never started" or "abandoned"; the title says how many are closed when it shows the last five.
+- **Work told from rest.** Sessions has Working and At rest in the place of Running. A session that does nothing is no longer shown "active":
+  it is "At rest", "Silent" after 2 hours without a sign of life in a turn, or "Unknown", on Sessions, Plans and the page of a run. A card
+  says its last sign of life and leaves out the lines that have nothing to say.
+- **A question with its answers.** A question of jorch says who asks, gives its answers and `jorch show <address>`, the command for the
+  window where to answer, on Sessions and on the page of its run.
+- **A go or a closure only announced, apart.** What the orchestrator announces in writing, without a question on screen, a go or, from jorch
+  0.2.0, the closure of finished sessions, is no longer counted nor shown as a question: it is under the list of Waiting for you, with the words
+  that give it, and the orchestrator is no longer "waiting". On the page of a run, a go given in writing shows "Your words" in a quote.
+- **Whose words they are.** What a session wrote, a question, open points or a request, is in a quote with who wrote it.
+- **What must be seen first.** What waits for you and what is stuck have a thick edge. A stuck entry says its plan and its last sign of life.
+- **The level asked for a plan.** With schema 6, Queue and the page of a run say the tier and the effort that the go or the text of the plan
+  asks, such as `tier heavy, effort high`, and nothing when neither was asked.
+- **Several repositories.** With several of them, the pages give a plan as `web:pruning`, a repository with its short name, and a session
+  with that of its repository. A repository where jorch cannot work, gone, taken by another one, without its trunk, without a `jorch.json`
+  that it can use or not approved, waits for you, with what to do; so does a plan that jorch refuses to start. A new go is no longer asked
+  with `jorch start`: the one orchestrator asks it. An instruction on the repository where the orchestrator runs no longer holds the others.
+  On Ideas, each repository has its boxes, and its line names it.
+- **Work of others taken out.** When a merge removes or rewrites lines that others had landed, which a later version of jorch than 0.1.0
+  records, the page of a run names each file, or says `unknown`, instead of showing the evidence as raw JSON.
+- **Concept pages** brought up to date with jorch 0.2.0: costs, gates, handover, ideas, integration, the orchestrator, plans, the queue and
+  tasks.
+- **Ideas.** A new page with the ideas of each repository that jorch knows, read from its trunk. It gives the command that sets aside those
+  that you tick. The other pages have it in the top bar, where, under 640 px, the name of the console and "Costs soon" now make room.
+- **Less to send.** An open page is no longer sent again what it already has: with nothing changed, a message of the feed leaves the overview out
+  and is under 200 bytes, and the page of a run and Ideas get an empty answer. This counts on a tablet, through a mobile network.
+- **A lighter page.** The live pages no longer load the text of the concept pages. Two prices: once the server has stopped, Concepts does
+  not open from a live page where no concept page was seen, and the bar says so; with six tabs on live pages, a click on Concepts in a tab
+  that has shown no concept page waits until another tab is closed or leaves them.
+- **The line of the connection** stays in view under the bar when the page scrolls, and what gets the focus or is reached by an anchor stops
+  under it.
+- **Times by the clock of the server.** Durations, and the date before a time, are right also when the clock of the browser is not, as on a tablet
+  after a sleep. From 24 hours a duration is in days and hours, "3 days 4 h", and from 7 days in days. A time has no seconds, but for "Last read"
+  and the events of a run. `npm start` also prints the address of Sessions and the folder of the registry that it reads, and under "No registry"
+  the pages say that folder.
+- **A page that is not up to date says so.** It says "Registry busy" when another program has kept the registry locked, and "Page out of date"
+  when the site was built again since it was opened: reload it then. In both cases, and whenever it is not "Live", the title of the tab has no
+  number.
+- **Back on Sessions or Plans** from another page, you find what they showed, also once the server has stopped.
+- **A shorter Plans, with a filter.** The plans that are done or abandoned are folded under the others, a filter finds a plan by its name, path or
+  repository, a revision is its first 7 characters, and the notes say when only the last five of them are shown.
+- **An entry that the page does not know** says so, instead of passing for a plan whose file has changed.
+- **No frame.** No page of the console can be shown in a frame, so another page can neither show it nor take the connections that it
+  needs to open. The view of an editor that shows a site in a frame cannot show the console either.
+- **Closed to other pages.** A read under `/api/` that the browser says comes from another page is refused, so that page cannot tell which
+  runs exist. The browser keeps none of these answers in its cache on the disk.
+- **A link writes no title.** Under `/sessions/`, only `S` and digits is the address of a session: any other text gives "Page not found".
+- **A tunnel with two ports** is told why it is refused: the refusal says to use the port of the server on your side too.
+- **A closure agreed ahead.** Sessions says when you have agreed ahead to the closure of each finished talk or framing, and of each
+  orchestrator that has handed its job over, until when, what it leaves out, and how to take it back.
+- **A run that needs a new go waits for you.** A run whose go was withdrawn, and whose session is interrupted or has reported blocked or a
+  question, has an entry in "Waiting for you": have a new go asked, or give the run up with `jorch abandon`. A plan that waits for a slot says
+  who frees one: you, the orchestrator or nobody.
+- **A run without its go says so.** While it is live, the header of its page has "Plan state" `no go`, and says that nothing of it goes on without a
+  new go of its plan, until you have decided what becomes of the session. In Working and At rest, the line of the plan has the pill.
+- **Why a plan that runs does not move.** On Plans, a plan that is `running` and whose run is stuck has the pill of the cause, such as "Failed twice".
+- **Answered is not waiting.** A question that has your answer no longer makes its session "waiting". When the session is interrupted, Stuck says that
+  jorch has not counted the answer yet, and no longer that the question cannot be answered.
+- **A run that jorch is closing is not stuck.** Its work is over and its process is stopped: it is in At rest, with its stored state.
+- **A session opened again after its run** says that its run is over, and no longer shows the task, the integration and the report of that run.
+- **No command closes an orchestrator for nothing.** To have a new go asked, `jorch start` is given only when the last orchestrator is on
+  another repository than the plan, up to schema 5. On the same one, and from schema 6, the page says whom to tell.
+
+For a plan that asks your yes before its merge (`acceptance: yes`, a later version of jorch than 0.1.0):
+
+- A question of acceptance shows the commit to try, and its run says that it waits for your yes and is not merged.
+- A merge that jorch refused for lack of your yes is not shown as a failure.
+- "Accepted by you" is said only while jorch would merge on that yes, and on the evidence of the merge.
+
+A fix that does not depend on it: the evidence of a merge made after other work had landed was shown as raw JSON.
+
 ## [0.1.0]
 
 First public version. The web console of jorch shows in your browser what the sessions of jorch do. It only reads.
