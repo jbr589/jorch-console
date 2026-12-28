@@ -7,7 +7,7 @@ import { rowKey, rowOf } from './rows';
 @Component({
   selector: 'jc-plan-name',
   imports: [RouterLink],
-  template: `@if (row(); as row) {<a routerLink="/plans" [fragment]="row">{{ name() }}</a>} @else {{{ name() }}}`,
+  template: `@if (row(); as row) {<a class="touch" routerLink="/plans" [fragment]="row">{{ name() }}</a>} @else {{{ name() }}}`,
 })
 export class PlanName {
   readonly name = input.required<string>();

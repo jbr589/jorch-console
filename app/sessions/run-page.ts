@@ -54,6 +54,10 @@ class LastRun {
     } @else if (view(); as view) {
       @let run = view.run;
       @if (shown().problem) {<p>The run cannot be read now: what follows is from an earlier read.</p>}
+      @if (view.waits.length) {
+        <p class="waits">Waits for your answer: @for (one of view.waits; track one.gate) {@if (!$first) {<span class="next">, </span>}<ng-container
+          *ngTemplateOutlet="ref; context: { $implicit: one.gate, run: run, touch: true }" />}</p>
+      }
       <div class="panel">
         <p class="state">
           <ng-container *ngTemplateOutlet="pill; context: {
@@ -67,7 +71,7 @@ class LastRun {
           <p>Whether your yes still holds cannot be told: git cannot read the worktree of the run, or its plan on the trunk.</p>
         }
         <dl>
-          <div><dt>Plan</dt><dd><jc-plan-name [name]="run.plan.name" [address]="run.address" /></dd></div>
+          <div><dt>Plan</dt><dd class="below"><jc-plan-name [name]="run.plan.name" [address]="run.address" /></dd></div>
           @if (run.noGo) {
             <div><dt>Plan state</dt><dd><ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('plan.no-go', 'no go') }" /></dd></div>
           }
@@ -229,7 +233,7 @@ class LastRun {
 
     <ng-template #pill let-mark><span jcStatePill [glyph]="mark[0]" [tone]="mark[1]" [word]="mark[2]"></span></ng-template>
     <!-- A gate by its number: a link when the page has it. -->
-    <ng-template #ref let-name let-run="run">@if (hasGate(run, name)) {<a [routerLink]="['/sessions', address()]" [fragment]="name">{{ name }}</a>} @else {<span>{{ name }}</span>}</ng-template>
+    <ng-template #ref let-name let-run="run" let-touch="touch">@if (hasGate(run, name)) {<a [class.touch]="touch" [routerLink]="['/sessions', address()]" [fragment]="name">{{ name }}</a>} @else {<span>{{ name }}</span>}</ng-template>
     <ng-template #when let-label let-time="at" let-after="after">
       @if (time !== null) {<p class="when">{{ label }}: {{ at(time) }}{{ after === undefined ? '' : ', ' + apart(after) }}</p>}
     </ng-template>
@@ -273,6 +277,10 @@ class LastRun {
     dd code + code { display: block; }
     .state { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .5rem; }
     .text { white-space: pre-wrap; }
+    /* A line high enough for the place to touch of its links, two characters wide: they take room on each side, over the text. */
+    .waits { margin-block: .25rem; line-height: 3rem; }
+    .waits .touch { padding-inline: .75rem; margin-inline: -.75rem; }
+    .next { margin-inline-end: 1.25rem; }
     pre { padding: .5rem; border-radius: var(--r-sm); background: var(--surface-2); white-space: pre-wrap; }
     ul { margin: .4rem 0 0; padding-inline-start: 1.25rem; }
     details.panel ul { padding: 0; list-style: none; }
@@ -290,6 +298,7 @@ export class RunPage {
     const { run } = this.shown();
     return run && {
       run,
+      waits: run.gates.filter((one) => one.options !== null), // the server gives answers to a gate that waits, and to no other
       since: sinceStepAbove(run),
       results: readResults(run.task.results),
       integrations: run.integrations.map((one) => {

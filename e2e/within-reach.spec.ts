@@ -1,11 +1,13 @@
-// Judges of "Within reach on a tablet", as docs/live-views.md: the button that copies a command, the links to touch, and the
-// words that lead to their explanation. The registries are made up.
+// Judges of "Within reach on a tablet", as docs/live-views.md: the button that copies a command, the links to touch, the words
+// that lead to their explanation, and the question that waits, on the page of a run. The registries are made up.
 import AxeBuilder from '@axe-core/playwright';
 import { Locator, Page, expect } from '@playwright/test';
 import {
   CLOSURE, KEY_FILE, REPO, T, addGate, addInstruction, addNotice, addPlan, addReport, addRequest, addRun, addSession, close, dead,
-  empty, gateAsked, handoverGivenUp, liveRun, mainRelieved, makeRepo, orchestrator, repository, runHandingOver, transfer,
+  empty, gateAnswered, gateAsked, gateDecided, gateOfADeadSession, handoverGivenUp, liveRun, mainRelieved, makeRepo, orchestrator, repository,
+  runHandingOver, runRelieved, transfer,
 } from '../test/support/registry.mjs';
+import { realRun } from '../test/support/real-registry.mjs';
 import { Live, test } from './support/live';
 import { THEMES, Theme, open } from './support/site';
 
@@ -616,4 +618,153 @@ test('D4: nothing is wider than the window from 260 to 1440 pixels', async ({ pa
       expect(beyond, `${path} at ${width}`).toEqual([]);
     }
   }
+});
+
+const LONG_PLAN = 'the-old-pear-trees-of-the-far-orchard-grafted-again-in-spring';
+
+/** Plan names and types of gates beside, above and under the other places to touch of their cards. */
+function crowded(registry: any) {
+  orchestrator(registry);
+  // Waiting: the type beside a short name, on a second line under a longer one, and a go of the orchestrator, without a link.
+  for (const [id, name] of [[10, 'A'], [11, 'ORCHARD-ROW-TWELVE'], [12, 'The long name of a run at work in the far row']] as const) {
+    run(registry, id, { name });
+    addGate(registry, `S${id}`, { plan: id, subject: `row ${id}` });
+  }
+  addGate(registry, 'S1', { type: 'go', plan: 10, subject: '' });
+  // Stuck: the plan right under the title, under a button, and on two lines.
+  run(registry, 20, { name: 'A', process: dead() }, LONG_PLAN);
+  run(registry, 21, { name: 'B', process: dead() });
+  run(registry, 22, { name: 'C', state: 'reported' });
+  addReport(registry, 'S22', 'blocked', Array.from({ length: 14 }, (_, row) => `row ${row} is left`).join('\n'));
+  // At work, at rest, with a plan that needs a new go, and with a run that is over.
+  run(registry, 30, {}, `${LONG_PLAN}-and-again`);
+  run(registry, 31, { turn: 0 });
+  run(registry, 32, {}, 'plan-32', { state: 'no go' });
+  addPlan(registry, 33, 'plan-33');
+  addSession(registry, 'S33', { name: 'OVER', turn: 0 });
+  addRun(registry, 'S33', 33, { live: 0 });
+}
+
+const PLAN_LINKS = 'main jc-plan-name a';
+
+/**
+ * What is wrong with the places to touch of `selector`: each line of one is 44 pixels high, nothing covers it, and it is over no
+ * link, button nor summary of the page.
+ */
+async function places(page: Page, selector: string) {
+  return page.evaluate((selector) => {
+    const found: string[] = [];
+    const targets = [...document.querySelectorAll(selector)];
+    const name = (one: Element) => `${one.textContent!.trim()} (${one.closest('li.panel')?.getAttribute('data-entry') ?? 'no entry'})`;
+    for (const one of targets) {
+      one.scrollIntoView({ block: 'center' });
+      for (const box of one.getClientRects()) {
+        if (box.height < 44) found.push(`${name(one)}: ${box.height} high`);
+        for (const y of [box.y + 1, box.y + box.height / 2, box.bottom - 1]) {
+          if (document.elementFromPoint(box.x + box.width / 2, y)?.closest('a, button, summary') !== one) {
+            found.push(`${name(one)}: covered at ${Math.round(y - box.y)}`);
+          }
+        }
+      }
+    }
+    scrollTo(0, 0);
+    const others = [...document.querySelectorAll('main :is(a, button, summary)')];
+    for (const one of targets) {
+      for (const two of others.filter((other) => other !== one)) {
+        const over = [...one.getClientRects()].some((a) => [...two.getClientRects()].some((b) =>
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+        if (over) found.push(`${name(one)} is over ${name(two)}`);
+      }
+    }
+    return found;
+  }, selector);
+}
+
+/** How much higher each entry is than without what makes room for the places to touch of plans and types. */
+async function taller(page: Page) {
+  const heights = () => page.locator('#content .panel').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+  const after = await heights();
+  const bare = await page.addStyleTag({ content: `${PLAN_LINKS}, main a.type { padding: 0 !important; margin: 0 !important }
+    main h3.ask { row-gap: .5rem !important } main p.below { margin-top: .35rem !important }` });
+  const before = await heights();
+  await bare.evaluate((style) => style.parentNode!.removeChild(style));
+  return after.map((height, i) => height - before[i]);
+}
+
+for (const width of [360, 820]) {
+  test(`at ${width}, on Sessions, plan names and types of gates are 44 pixels high to touch, over nothing, in entries at most 12 higher`, async ({ page, live }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await show(page, live, crowded);
+    await expect(page.locator('#content a.type')).toHaveCount(4, { timeout: 10_000 });
+    await expect(page.locator(PLAN_LINKS)).toHaveCount(10);
+    await expect(group(page, 'Stuck').getByRole('button', { name: 'Read all' })).toBeVisible();
+    expect(await places(page, `${PLAN_LINKS}, main a.type`)).toEqual([]);
+    expect((await taller(page)).filter((one) => one > 12)).toEqual([]);
+  });
+
+  test(`at ${width}, in the header of a run, the plan and each gate that waits are 44 pixels high to touch, over nothing`, async ({ page, live }) => {
+    await page.setViewportSize({ width, height: 1180 });
+    // The yes of the human is said, with its link, right above the plan: its gate has a number long enough to reach over it.
+    live.registry.exec(`UPDATE task SET state = 'done'`);
+    const work = realRun({ after: (one: () => void) => cleanups.push(one) }, live.registry);
+    addGate(live.registry as never, 'S2', {
+      id: 123456, type: 'acceptance', plan: 1, revision: work.revision, target: 'pruning', subject: work.head, state: 'decided',
+      answer: 'Accept it', decision: 'accept', decided_at: T + 20,
+    });
+    addGate(live.registry as never, 'S2', { id: 7, plan: 1 });
+    addGate(live.registry as never, 'S2', { id: 9, plan: 1, subject: 'row' });
+    await open(page, `${live.url}/sessions/S2`, 'dark');
+    const header = page.locator('#content .panel').first();
+    await expect(header.getByRole('link', { name: 'G123456' })).toBeVisible();
+    await expect(header.locator('jc-plan-name a')).toBeVisible();
+    expect(await places(page, `${PLAN_LINKS}, main .waits a`)).toEqual([]);
+    expect((await taller(page)).filter((one) => one > 12)).toEqual([]);
+  });
+
+  test(`at ${width}, the header of a run says which gates wait, under the line of the connection, and leads to them`, async ({ page, live }) => {
+    await page.setViewportSize({ width, height: 1180 });
+    await show(page, live, (registry) => {
+      liveRun(registry);
+      addGate(registry, 'S2', { id: 3, plan: 1, state: 'decided', answer: 'Whip', decided_at: T + 10 });
+      addGate(registry, 'S2', { id: 7, plan: 1 });
+      // Its answers cannot be read: it waits all the same.
+      addGate(registry, 'S2', { id: 12, plan: 1, subject: 'row', options: 'made up' });
+    }, 'sessions/S2');
+    const line = page.locator('jc-connection + p');
+    await expect(line).toHaveText('Waits for your answer: G7, G12', { useInnerText: true });
+    const box = (await line.boundingBox())!;
+    expect(box.y + box.height, 'in the first screen').toBeLessThanOrEqual(1180);
+    expect(box.y).toBeLessThan((await page.locator('#content .panel').first().boundingBox())!.y);
+    for (const gate of ['G7', 'G12']) {
+      await page.evaluate(() => scrollTo(0, 0));
+      await line.getByRole('link', { name: gate, exact: true }).click();
+      await expect(page).toHaveURL(`${live.url}/sessions/S2#${gate}`);
+      await expect(page.locator(`#content li[id="${gate}"]`)).toBeInViewport();
+    }
+    // Answered: the line follows the gate, and goes with the last one.
+    live.registry.exec(`UPDATE gate SET state = 'decided', answer = 'Whip', decided_at = ${T + 30} WHERE id = 7`);
+    await expect(line).toHaveText('Waits for your answer: G12', { useInnerText: true, timeout: 10_000 });
+    live.registry.exec(`UPDATE gate SET state = 'decided', answer = 'Whip', decided_at = ${T + 30} WHERE id = 12`);
+    await expect(page.locator('#content')).not.toContainText('Waits for your answer', { timeout: 10_000 });
+  });
+}
+
+for (const [gate, write] of [
+  ['no gate is asked', liveRun],
+  ['its gate is decided', gateDecided],
+  ['its gate has an answer that jorch has not judged', gateAnswered],
+  ['its session is dead, and its gate cannot be answered', gateOfADeadSession],
+] as const) {
+  test(`the header of a run has no line of a question when ${gate}`, async ({ page, live }) => {
+    await show(page, live, write, 'sessions/S2');
+    await expect(page.locator('#content .panel').first()).toBeVisible();
+    await expect(page.locator('#content')).not.toContainText('Waits for your answer');
+  });
+}
+
+test('after a handover, the header says the gate of the session that has the run, and no former one', async ({ page, live }) => {
+  await show(page, live, runRelieved, 'sessions/S4');
+  // The gates of S2 and S3 are decided: that of S4 is the last one, and waits.
+  const gate = await page.locator('#content li[id^="G"]').last().getAttribute('id');
+  await expect(page.locator('jc-connection + p')).toHaveText(`Waits for your answer: ${gate}`, { useInnerText: true });
 });

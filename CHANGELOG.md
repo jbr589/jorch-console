@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **The question that waits, in the header of a run.** While a gate of the run waits for its answer, its page says "Waits for your answer: G7" under
+  the line of the connection, and the number leads to the gate. Without one, there is no line.
+- **More links to touch.** On Sessions, the name of a plan and the type of a gate are 44 px high to touch, as the name of a plan in the header of the
+  page of a run. None is over another place to touch, and no entry is more than 12 px higher.
 - **Schema 8 of the registry**, which a later version of jorch than 0.2.0 writes. The console reads schemas 2 to 8, so it can be updated before
   jorch. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows as such.
 

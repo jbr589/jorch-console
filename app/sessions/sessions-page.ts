@@ -122,8 +122,8 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
         @for (wait of waiting(); track key(wait)) {
           <li class="panel edge" [attr.data-entry]="key(wait)" [attr.data-session]="titled(wait)">
             @if (wait.kind === 'gate') {
-              <h3><ng-container *ngTemplateOutlet="who; context: { $implicit: wait, linked: runs().has(wait.address) }" /> asks you&ngsp;
-                <a class="type" routerLink="/concepts/gate"><ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('gate.asked', wait.type) }" /></a></h3>
+              <h3 class="ask"><ng-container *ngTemplateOutlet="who; context: { $implicit: wait, linked: runs().has(wait.address) }" /> asks you&ngsp;
+                <a class="type touch" routerLink="/concepts/gate"><ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('gate.asked', wait.type) }" /></a></h3>
               <jc-question [of]="wait" [session]="wait.address" [folds]="true" />
               @if (wait.commit) {<p>Commit to try: <code>{{ wait.commit }}</code></p>}
               <p>{{ wait.gate }}. Plan: {{ wait.plan ?? 'none' }}. Asked: {{ since(wait.since) }}.</p>
@@ -260,7 +260,7 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
             @if (one.held; as held) {
               <p>Your instruction {{ held.instruction }} is in force: jorch refuses to let the orchestrator resume it, {{ until(held.ends) }}.</p>
             }
-            <p>Plan: @if (one.plan; as name) {<jc-plan-name [name]="name" [address]="one.address" />} @else {none}{{ one.over ? ', its run is over' : '' }}. Last sign of life: {{ since(one.sign) }}.</p>
+            <p [class.below]="one.plan">Plan: @if (one.plan; as name) {<jc-plan-name [name]="name" [address]="one.address" />} @else {none}{{ one.over ? ', its run is over' : '' }}. Last sign of life: {{ since(one.sign) }}.</p>
             <p>Paid by: {{ payers[one.payer] }}</p>
             <p>Next: {{ next[one.next] ?? one.next }}</p>
           </li>
@@ -497,7 +497,10 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
     .head p { color: var(--text-muted); font-size: var(--fs-s); }
     h2 { margin: 2rem 0 .5rem; font-size: var(--fs-section); }
     h3, h4 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; font-size: var(--fs); }
-    .type { display: flex; } /* as high as its pill */
+    /* Its place to touch is 44 px high, and goes down over the question: on a second line, the link to the session is just above. */
+    .type { display: flex; padding-block: 0 1.25rem; margin-block: 0 -1.25rem; }
+    .ask { row-gap: .75rem; }
+    p.below { margin-top: .75rem; } /* clear of the link or the button above */
     .apart { margin: 1rem 0 .5rem; }
     ul { display: grid; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
     li { min-width: 0; overflow-wrap: anywhere; }

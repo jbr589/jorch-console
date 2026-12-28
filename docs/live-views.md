@@ -787,7 +787,14 @@ server gives in `act`, for what a repository lacks, and `npm start`, which the l
 and the alert of the top bar when a page cannot be loaded.
 
 **Links to touch.** On Sessions and Plans, each link to a session is at least 44 px high to touch. Its entry is no higher for it, the place to touch
-going over what is around the text.
+going over what is around the text. So are, on Sessions, the name of a plan and the type of a gate, and the name of a plan in the header of the page
+of a run. None of these is over another place to touch: the type of a gate, and the plan of a stuck session and of the header of a run, have it going
+down more than up, away from a link or a button above. The entry of a gate or of a stuck session is at most 12 px higher for it.
+
+**The question that waits, on the page of a run.** While a gate of the run waits for its answer, as "A question, and its answers" says, the header of
+the page has, right under the line of the connection and above its panel, "Waits for your answer: G7", with each of the gates that wait, in the order
+of the page. Each one leads to its step, and its link is 44 px high to touch. Without one, there is no line. When the page says that the run is from an
+earlier read, the line comes after that, as the rest of that read.
 
 **Words explained.** In Waiting for you, the type of a gate leads to the concept page of the gates. In Working, At rest and Stuck, and in the header of
 the page of a run, the name of the plan leads to its row on Plans, as "Plans" says. With schema 6, the name that the pages show, `web:pruning`, tells two
