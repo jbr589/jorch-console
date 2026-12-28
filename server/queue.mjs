@@ -5,7 +5,7 @@
 // plans at once, while the main thread waits: a read stays synchronous, and the calls without an answer are waited for
 // together. The main thread alone says how long a call is waited for: so a read ends whatever becomes of git, which may outlive
 // SIGKILL, and of the thread.
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { levelInText } from './level.mjs';
@@ -19,18 +19,28 @@ const count = new Int32Array(new SharedArrayBuffer(4)); // of the answers sent: 
 let sent = 0; // the calls made: each has a number of its own, by which a late answer is known
 let port = startThread(); // to the thread that runs git, started before the first read
 
+// `config.json`, empty without one: { config }, or { problem } when it cannot be read.
+export function readConfig(file) {
+  let config;
+  try {
+    // Before the reading: a FIFO would hang it. A folder is told by the read itself.
+    const stat = statSync(file);
+    if (!stat.isFile() && !stat.isDirectory()) return { problem: 'it is not a file' };
+    config = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return { config: {} };
+    return { problem: error.code ? `it cannot be read (${error.code})` : 'it is not valid JSON' };
+  }
+  const object = config !== null && typeof config === 'object' && !Array.isArray(config);
+  return object ? { config } : { problem: 'it does not hold a JSON object' };
+}
+
 /** The number of slots, from `config.json` in the folder of the registry; null, with what is wrong, when it cannot be read. */
 export function readSlots(dir) {
   const file = join(dir, 'config.json');
   const unknown = (problem) => ({ total: null, file, problem });
-  let config;
-  try {
-    config = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (error) {
-    if (error.code === 'ENOENT') return { total: 3, file, problem: null };
-    return unknown(error.code ? `it cannot be read (${error.code})` : 'it is not valid JSON');
-  }
-  if (config === null || typeof config !== 'object' || Array.isArray(config)) return unknown('it does not hold a JSON object');
+  const { config, problem } = readConfig(file);
+  if (problem) return unknown(problem);
   const { slots = 3 } = config;
   return Number.isInteger(slots) && slots > 0 ? { total: slots, file, problem: null } : unknown('its "slots" is not a whole number above 0');
 }

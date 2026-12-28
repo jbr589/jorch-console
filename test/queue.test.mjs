@@ -19,10 +19,10 @@ const { T, addGate, addGo, addPlan, addQueued, addRun, addSession, dead, makeReg
 process.env.HOME = process.env.XDG_CONFIG_HOME = '/made/up/home';
 const PATH = process.env.PATH;
 
-function overview(t, registry) {
+function overview(t, registry, now) {
   const reader = openRegistry({ dir: registry.dir });
   t.after(() => reader.close());
-  const { status, value } = readOverview(reader);
+  const { status, value } = readOverview(reader, { now });
   assert.equal(status, 'ok');
   return value;
 }
@@ -38,7 +38,7 @@ function waiting(t, { requires = '', gone = false, text, schema } = {}) {
 }
 
 const config = (registry, text) => writeFileSync(join(registry.dir, 'config.json'), text);
-const entry = (t, registry, name = 'pruning') => overview(t, registry).queue.find((one) => one.name === name);
+const entry = (t, registry, name = 'pruning', now) => overview(t, registry, now).queue.find((one) => one.name === name);
 const told = (one) => [one.wait, one.next, one.problem, one.requires];
 const plans = (value) => value.waiting.filter((one) => one.kind === 'plan');
 
@@ -214,6 +214,96 @@ test('wait: the setting, then no free slot with as many held as there are or mor
   }
   config(registry, '{"slots":3}');
   assert.deepEqual(told(entry(t, registry)), [null, 'orchestrator', null, []]);
+});
+
+// The ceiling depends on the day: its tests read at this time, so that no midnight passes during one.
+const NOW = new Date(2026, 11, 28, 17, 29).getTime();
+
+/** A week whose ceiling of the day is passed, or is not, read at `NOW`. */
+function week(registry, used) {
+  const day = new Date(NOW);
+  const midnight = (days) => new Date(day.getFullYear(), day.getMonth(), day.getDate() + days).getTime();
+  const start = { at: midnight(0), used: 20 };
+  writeFileSync(join(registry.dir, 'usage.json'), JSON.stringify({ seven_day: { at: NOW, used, resets: midnight(4), start } }));
+}
+
+/** A question of jorch about the ceiling of today, decided at `NOW` unless `row` says otherwise. */
+function usageGate(registry, decision, row = {}) {
+  const day = new Date(NOW);
+  const target = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  addGate(registry, 'S1', {
+    target, subject: 'usage', options: '[["Launch until midnight","over",""],["Wait until tomorrow","wait",""]]',
+    state: 'decided', answer: 'made up', decision, decided_at: NOW, ...row,
+  });
+}
+
+const ceilings = (value) => value.waiting.filter((one) => one.kind === 'ceiling');
+
+test('D3: a plan held by the ceiling waits for the human, in the queue and in one entry for all', (t) => {
+  const { registry, repo } = waiting(t);
+  week(registry, 30);
+  assert.deepEqual([entry(t, registry, 'pruning', NOW).wait, ceilings(overview(t, registry, NOW))], [null, []]);
+  week(registry, 90);
+  addQueued(registry, 2, 'sowing', { repo: repo.dir, revision: repo.plan('sowing'), at: T + 1 });
+  assert.deepEqual(told(entry(t, registry, 'pruning', NOW)), ['over-quota', 'human', null, []]);
+  assert.equal(entry(t, registry, 'pruning', NOW).declined, undefined);
+  const value = overview(t, registry, NOW);
+  const all = { kind: 'ceiling', plans: ['pruning', 'sowing'], since: null, tell: { address: 'S1', name: 'MAIN' } };
+  assert.deepEqual(ceilings(value), [all]);
+  assert.deepEqual(plans(value), []);
+  registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
+  assert.deepEqual(ceilings(overview(t, registry, NOW)), [{ ...all, tell: null }]);
+});
+
+test('D3: no entry of the ceiling while its question is on screen or judged, and none of a decision to apply once answered', (t) => {
+  const { registry } = waiting(t);
+  week(registry, 90);
+  // A question of a session with the same subject and target is not that of jorch.
+  usageGate(registry, null, { state: 'asked', answer: null, decided_at: null, options: '[["Whip",null,""]]' });
+  assert.equal(ceilings(overview(t, registry, NOW)).length, 1);
+  registry.exec('DELETE FROM gate');
+  // Nor is one that is judged, and said neither yes nor wait.
+  usageGate(registry, null, { tool_use: 'call-0' });
+  assert.equal(ceilings(overview(t, registry, NOW)).length, 1);
+  usageGate(registry, null, { state: 'asked', answer: null, decided_at: null });
+  assert.deepEqual(ceilings(overview(t, registry, NOW)), []);
+  assert.equal(entry(t, registry, 'pruning', NOW).next, 'human');
+  // Its window is gone: nobody sees the question.
+  registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
+  assert.equal(ceilings(overview(t, registry, NOW)).length, 1);
+  // Answered, and not judged yet.
+  registry.exec("UPDATE gate SET tool_use = 'call-1' WHERE state = 'asked'");
+  assert.deepEqual(ceilings(overview(t, registry, NOW)), []);
+  registry.exec(`DELETE FROM gate; UPDATE session SET process = '${made.alive()}'`);
+  usageGate(registry, 'over');
+  const value = overview(t, registry, NOW);
+  assert.deepEqual([value.queue[0].wait, value.queue[0].next, ceilings(value)], [null, 'orchestrator', []]);
+});
+
+test('D3: after a wait, the plan waits for tomorrow and asks nothing', (t) => {
+  const { registry } = waiting(t);
+  week(registry, 90);
+  usageGate(registry, 'wait');
+  const value = overview(t, registry, NOW);
+  assert.deepEqual([value.queue[0].wait, value.queue[0].next, value.queue[0].declined], ['over-quota', 'tomorrow', 'G2']);
+  // What waits is only what the made-up folder of the orchestrator gives.
+  assert.deepEqual(value.waiting.map((one) => one.kind), ['repository']);
+  // The wait holds also under the ceiling.
+  week(registry, 30);
+  assert.deepEqual([entry(t, registry, 'pruning', NOW).wait, entry(t, registry, 'pruning', NOW).declined], ['over-quota', 'G2']);
+});
+
+test('D3: no free slot comes before the ceiling, and a slot-free of jorch that names it refuses nothing', (t) => {
+  const { registry } = waiting(t);
+  week(registry, 90);
+  registry.insert('notice', { recipient: 'S0', kind: 'slot-free', object: '1:over-quota', text: 'made up', at: T });
+  assert.equal(entry(t, registry, 'pruning', NOW).wait, 'over-quota');
+  week(registry, 30);
+  assert.equal(entry(t, registry, 'pruning', NOW).wait, null);
+  week(registry, 90);
+  live(registry, 2);
+  config(registry, '{"slots":1}');
+  assert.equal(entry(t, registry, 'pruning', NOW).wait, 'no-slot');
 });
 
 test('wait: one that can start asks for a restart when the orchestrator is gone', (t) => {

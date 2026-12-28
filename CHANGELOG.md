@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **The Claude quota.** On Sessions, under the slots: the share of the week used, the part of it used today, the reset, the time of the reading,
+  the window of 5 hours when there is one, and the ceiling of the day, with what you have said of it: your correction, your yes until midnight or
+  your wait. A plan held by the ceiling says in the queue that it waits for you, with one entry in Waiting for you, or for tomorrow once you have
+  said to wait. It needs a jorch that keeps the reading in `usage.json`. The page no longer says that jorch refuses such a plan.
 - **The question that waits, in the header of a run.** While a gate of the run waits for its answer, its page says "Waits for your answer: G7" under
   the line of the connection, and the number leads to the gate. Without one, there is no line.
 - **More links to touch.** On Sessions, the name of a plan and the type of a gate are 44 px high to touch, as the name of a plan in the header of the

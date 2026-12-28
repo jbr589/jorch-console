@@ -117,7 +117,8 @@ with `isAlive`, `holds` and `asks` in `src/hold.mjs`.
   session.
 - Any other stored state: nothing is observed.
 
-A death does not change the file: processes are looked at again every 5 seconds. So are `config.json` and the repositories of "Slots and queue".
+A death does not change the file: processes are looked at again every 5 seconds. So are `config.json`, `usage.json`, the time of day, on which the
+ceiling of "The Claude quota" depends, and the repositories of "Slots and queue".
 
 ## Slots and queue
 
@@ -126,7 +127,8 @@ As `src/slots.mjs` of jorch works them out. Nothing of it is stored, but the pla
 - **Slots.** Each `run` with `live = 1` holds one, whatever the state of its session and its repository: a run that is dead, has reported or waits
   for an answer keeps its slot. Their number is `slots` in `config.json`, in the folder of the registry, a whole number above 0. It is 3 without
   the file or without the key. Any other content, or a file that cannot be read, is a setting that cannot be read: the number is then unknown.
-  More slots may be held than there are: the human may launch over the number, or lower it.
+  More slots may be held than there are: the human may launch over the number, or lower it. A `config.json` that is not a file, such as a
+  FIFO, is not read.
 - **Queue.** The plans in the state `queued`, in the order of their gos: the greatest `decided_at` of their gates with `type = 'go'` and
   `decision = 'go'`, then `plan.id`.
 - **What a plan waits for.** The first line that is true. A prerequisite is an id of the `requires` of the plan. It is done when the plan of this
@@ -139,6 +141,7 @@ As `src/slots.mjs` of jorch works them out. Nothing of it is stored, but the pla
 | Prerequisite | one at least is not done | nobody, and the state of each is shown. You, when one of them is `abandoned`: it can never be done. Take it out of the `requires` of the plan on the trunk, then have a new go asked. To give this plan up too, have its go asked as it is, and answer "Not now" |
 | Setting | the setting cannot be read | you: correct `config.json` |
 | No slot | as many slots are held as there are, or more | nobody as long as it ends by itself, else as below |
+| Ceiling | the ceiling of the day holds the launches, as "The Claude quota" says | you: write to the orchestrator, which then asks you. Nobody after your "wait" of the day: the plan waits for tomorrow |
 | None: it can start | nothing above | the orchestrator |
 
 **Who frees a slot.** A slot is free once the session of its run is closed, which the orchestrator does after the report. A run that goes on comes to its report by
@@ -207,6 +210,34 @@ nothing. The server waits while git runs: after a call given up, all the plans o
 closed, lists them by `plan.id`, separated by spaces: `<id>` or `<id>:<code>`. Its `at` is when it was written, which does not
 say that the orchestrator has read it. A go that could start at once is told by another notice, so a plan that can start may be in none.
 
+## The Claude quota
+
+As `src/quota.mjs` and `src/ceiling.mjs` of jorch work it out, from `usage.json` and `quota` of `config.json`, in the folder of the registry,
+and from the registry. The console writes none of them, and every share that it gives is what is used, never what is left. Days and midnights
+are those of the clock of the machine of the server.
+
+- **The file.** `usage.json` holds the window of the week, `seven_day`, that of 5 hours, `five_hour`, or both. No file: nothing is read yet.
+  One that is not a file, cannot be read, is not JSON or does not hold a reading is said with what is wrong, and changes nothing else.
+- **The line of the week**: the time of the reading, the share used, the points of it used today, and the reset. After midnight without a new
+  reading, nothing of the new day is used. Once the reset is past, the page says that the week was reset and that nothing was read since.
+- **Out of date**: a session without an API key has ended a turn, a `Stop` of the newest events, more than one hour after the reading; one
+  that ended less than 2 minutes ago does not count yet. When the reading is of a former day, the part of today and the ceiling are unknown.
+- **The window of 5 hours**, when there is one: the share used and its reset, or that it was reset and not read since.
+- **The ceiling of the day**: `start + (100 - start) × (end - start) / (reset - start)`, from what was used when the day began, `end` being the
+  next midnight or the reset. It is passed from the share that equals it, unless the quota is unknown.
+- **No ceiling**: an API key pays for the new sessions, as the last orchestrator is paid, or `quota` is `"none"`. A `quota` that is anything
+  else, or a `config.json` that cannot be read, applies no ceiling, and the page says why.
+- **The gates that count** are the `arbitration` gates of subject `usage` about today, `decided`, whose answers have the act `over` or `set`:
+  - a correction, `set`, gives the ceiling of the day until a reset of the week later than both its answer and the midnight of the day; 100 is
+    no ceiling. It takes the place of an answer decided before it. A later `keep` takes it back;
+  - a yes, `over`, holds until midnight; a "wait", `wait`, until midnight or a reset of the week after it. A "wait" also holds when the quota
+    is unknown or its setting is wrong.
+- **What holds the launches**: a "wait", or a ceiling that is passed without a yes.
+
+The lines, under the one of the slots and the closure agreed ahead, use the words of `jorch eta`: "Claude quota, read at 17:29: 38% of the week used, 1 point of it today;
+reset 31 Dec 2026, 12:00", then "Today's ceiling: 43%", with ", passed", "as you set (G5)", "you said to go on until midnight (G7)" or "you
+said to wait until tomorrow (G7)" where it holds.
+
 ## Sessions
 
 Six groups, always in this order, each with its count: Waiting for you, Stuck, Working, At rest, Queue, Recently closed. An empty group says so in one
@@ -238,6 +269,9 @@ that this page describes. It is not all that waits for the human: what it leaves
   jorch refuses the new go because the file of the plan has changed since the run started. There is no entry once the new `go` of the plan is asked in a gate above, or
   has its answer and is not judged yet. An abandon withdraws the go before it stops the session: the entry may be there for the half a minute that this takes at most,
   and it stays if the session could not be stopped, since the same command is then to be run again.
+- One entry when plans of the queue wait for you because of the ceiling of the day, and no question of jorch about it is on screen or being
+  judged: the plans, that what runs goes on, and that you write to the orchestrator in its window, or do so once it is back, which then asks you
+  whether to launch. With its window there, `jorch show <address>`. No entry after your "wait".
 - One entry for each plan of the queue that only an act of the human can start, in the order of the queue: Changed, Unreadable, and Prerequisite
   when one of them is abandoned. It says the plan, its repository, what is wrong, what to do as in the table
   of the waits, and since when it has its go. Three exceptions: a plan that waits for the setting, whose entry is above; and, for Changed and
@@ -319,7 +353,8 @@ When the orchestrator is gone, "the orchestrator" becomes "you: restart the orch
 read and a notice are ordinary work: they show in Working or At rest.
 
 **Working and At rest.** Which of the two, and the state shown, are in "The cards of Sessions". First, under the title of Working, one line for the slots: "Slots: 2 of 3, held by S2 (pruning), S3 (sowing)", in the order of the runs, with "unknown" for a
-number that cannot be read, and without holders when there are none. Without an overview, the line is "Slots: unknown". The addresses there are no
+number that cannot be read, and without holders when there are none. Without an overview, the line is "Slots: unknown". Then the lines of "The
+Claude quota", or "Claude quota: unknown" without an overview. The addresses there are no
 links: the entry of each holder, in Working, At rest or Stuck, has it.
 
 On a card, the line of a plan whose run is live and whose `state` is `no go` has the pill of this state after the name. A session that was opened again after
@@ -535,8 +570,8 @@ interface Message {
   site: string | null; status: Status; readAt: number | null; schema: { found: number | null; known: number[] } | null;
   folder?: string; now: number; overview?: Overview | null;
 }
-interface Overview { waiting: Wait[]; announced: Announced[]; stuck: Stuck[]; slots: Slots; running: Running[]; queue: Queued[]; closed: Closed[]; plans: PlanRow[];
-  closedTotal: number } // all the closed sessions, orchestrators excepted: `closed` has the last five
+interface Overview { waiting: Wait[]; announced: Announced[]; stuck: Stuck[]; slots: Slots; quota: Quota; running: Running[]; queue: Queued[]; closed: Closed[];
+  plans: PlanRow[]; closedTotal: number } // all the closed sessions, orchestrators excepted: `closed` has the last five
 
 type Wait =
   | { kind: 'gate'; gate: string; type: string; question: string; plan: string | null; address: string; name: string; since: number | null }
@@ -545,7 +580,9 @@ type Wait =
   // `requires`: the prerequisites that are abandoned, with the cause `prerequisite` only. `since`: when the go was given.
   | { kind: 'plan'; repo: string; name: string; path: string; cause: 'changed' | 'prerequisite' | 'unreadable'; requires: string[]; since: number | null;
       problem: string | null } & Asking // `problem` as in `Queued`
-  | { kind: 'no-go'; address: string; name: string; plan: string; repo: string } & Asking; // a stuck session with `next: 'go'`
+  | { kind: 'no-go'; address: string; name: string; plan: string; repo: string } & Asking // a stuck session with `next: 'go'`
+  // The plans that the ceiling of the day holds for the human; `tell` null: once the orchestrator is back.
+  | { kind: 'ceiling'; plans: string[]; tell: { address: string; name: string } | null; since: null };
 // How to have a new go asked: `tell` this orchestrator, or start one on `repo` with `command`. Both null: once the orchestrator is back.
 // `announced`: `G<id>`, the new go of the plan, which `Overview.announced` has.
 interface Asking { tell: { address: string; name: string } | null; command: string | null; announced?: string }
@@ -553,12 +590,23 @@ interface Asking { tell: { address: string; name: string } | null; command: stri
 type Announced = { gate: string; type: string; question: string; plan: string | null; address: string; name: string; since: number | null;
   repo?: string } & Question;
 interface Slots { total: number | null; holders: { address: string; plan: string }[] }
+interface Quota {
+  problem: string | null; // why `usage.json` cannot be used
+  read: number | null; // when the reading was made; null: none yet
+  week: { used: number; resets: number; today: number | null } | null; // `today`: points; null: unknown
+  reset: number | null; // when the week was reset, nothing of it read since; `week` is then null
+  stale: boolean;
+  five: { used: number; resets: number; past: boolean } | null; // `past`: reset since
+  ceiling: { off: 'key' | 'none' | null; wrong: string | null; share: number | null; // `share` null: unknown, or none
+    set: string | null; passed: boolean; yes: string | null; no: string | null }; // the gates that count, `G<id>`
+}
 interface Queued {
   repo: string; name: string; path: string; since: number | null; // when the go was given
-  wait: 'changed' | 'prerequisite' | 'setting' | 'no-slot' | 'unreadable' | null; // null: it can start
+  wait: 'changed' | 'prerequisite' | 'setting' | 'no-slot' | 'over-quota' | 'unreadable' | null; // null: it can start
   problem: string | null; // what stops the read, with `unreadable`, or that the file is gone, with `changed`: in the words of the console
   requires: { name: string; state: string | null }[]; // the prerequisites not done; null: no go was ever asked for it
-  next: 'nobody' | 'orchestrator' | 'restart' | 'human'; // `restart` and `human` are for the human; with `no-slot`, who frees a slot
+  next: 'nobody' | 'orchestrator' | 'restart' | 'human' | 'tomorrow'; // `restart` and `human` are for the human; with `no-slot`, who frees a slot
+  declined?: string; // with `tomorrow`: `G<id>`, by which the human said to wait
   told: number | null; // when the last `slot-free` was written, if it names the plan
 }
 interface Stuck {
@@ -813,7 +861,7 @@ same file, since a test refuses in `MARKS` what is not a state of a concept page
 | `◆` for you, `!!` stuck, `▶` working, `‖` at rest, `≡` queued | the five numbers of "The banner of Sessions" |
 | `◇` announced | a go or a closure only announced, under Waiting for you; its tone is `idle` |
 | `!` Start failed, `!!` Failed twice, `⇢` Decision to apply | the causes of a stuck session, beside `■` Interrupted of `MARKS` |
-| `◆` Waits for you, `…` Waits for a plan, `≡` No free slot, `↑` Can start | a plan of the queue: the first when `next` is `human` and it does not wait for a slot, else its wait. One that can start is `↑` also when the orchestrator is gone |
+| `◆` Waits for you, `…` Waits for a plan, `≡` No free slot, `◷` Waits for tomorrow, `↑` Can start | a plan of the queue: the first when `next` is `human` and it does not wait for a slot, else its wait. One that can start is `↑` also when the orchestrator is gone |
 | `✓` done, `▲` blocked, `?` question | the verdict of a report |
 | `▲` open points | a closed run whose `done` report leaves some |
 
@@ -1305,7 +1353,7 @@ session not closed, a plan `queued` or `running`, or a `go` gate without a plan 
 
 ### Held by jorch
 
-A code of the last `slot-free` that this page does not work out by itself holds the plan too: any but `revision-changed`, `unreadable`, `no-plan`, `prerequisite`, `bad-config`, `moved`, `no-trunk` and the three of the table above. This wait, "jorch refuses to start it",
+A code of the last `slot-free` that this page does not work out by itself holds the plan too: any but `revision-changed`, `unreadable`, `no-plan`, `prerequisite`, `bad-config`, `moved`, `no-trunk`, `over-quota` and the three of the table above. This wait, "jorch refuses to start it",
 comes after Unreadable and before Prerequisite. The plan has its entry in Waiting for you, as one that has Changed, which leaves in the same way once a new go is asked. What the entry says of a file that was moved, or of a plan that
 is gone for good, is not for this wait: its file is there.
 
@@ -1314,7 +1362,7 @@ is gone for good, is not for this wait: its file is there.
 | `plan-tier` | the level that it asks has no model in the policy of jorch | give this tier a model in `setup/model-policy.toml` of jorch, then run `jorch status`; or have a new go asked with another level |
 | any other | jorch refuses it, with the code `<code>` | read `jorch status`, which says why. If its text is to change, correct it on the trunk by a commit of yours, then have a new go asked |
 
-The order of the waits is then: repository, changed, unreadable, refused, prerequisite, instruction, setting, slot.
+The order of the waits is then: repository, changed, unreadable, refused, prerequisite, instruction, setting, slot, ceiling.
 
 ### Ideas with several repositories
 

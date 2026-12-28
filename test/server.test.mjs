@@ -194,7 +194,7 @@ test('start: importing the modules starts no server', limit, (t) => {
 test('overview: a whole message at the connection, after a write, and every 5 seconds', limit, async (t) => {
   const { registry, client, first } = await served(t);
   assert.deepEqual(Object.keys(first), WHOLE);
-  assert.deepEqual([first.status, first.schema, Object.keys(first.overview)], ['live', null, ['waiting', 'announced', 'instructions', 'requests', 'stuck', 'slots', 'running', 'relieved', 'ahead', 'queue', 'closed', 'closedTotal', 'plans']]);
+  assert.deepEqual([first.status, first.schema, Object.keys(first.overview)], ['live', null, ['waiting', 'announced', 'instructions', 'requests', 'stuck', 'slots', 'quota', 'running', 'relieved', 'ahead', 'queue', 'closed', 'closedTotal', 'plans']]);
   assert.deepEqual(names(first), ['MAIN', 'RUN-S2']);
   registry.exec(`UPDATE session SET name = 'PRUNE' WHERE address = 'S2'`);
   let from = performance.now(); // not the wall clock, which may jump

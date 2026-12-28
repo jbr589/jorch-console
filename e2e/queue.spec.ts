@@ -361,3 +361,104 @@ for (const theme of THEMES) {
     });
   }
 }
+
+/** The midnight that begins the day, `days` from now. */
+function midnight(days: number) {
+  const day = new Date();
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days).getTime();
+}
+
+/**
+ * A test that compares the quota with the day waits for midnight when the day ends within 30 s, the longest it may last: the
+ * day it writes is then still the day the server reads.
+ */
+async function clearOfMidnight() {
+  const left = midnight(1) - Date.now();
+  if (left > 30_000) return;
+  test.slow();
+  await new Promise((done) => setTimeout(done, left + 100));
+}
+
+/** `usage.json` as jorch writes it, apart then renamed: a week that began today with 20% used and ends in four days. */
+function usage(live: Live, used: number, week: object = {}, five?: object) {
+  const seven = { at: Date.now(), used, resets: midnight(4), start: { at: midnight(0), used: 20 }, ...week };
+  const file = join(live.registry.dir, 'usage.json');
+  writeFileSync(`${file}.new`, JSON.stringify({ seven_day: seven, five_hour: five }));
+  renameSync(`${file}.new`, file);
+}
+// Of that week, on the clock of this machine: a day of it may have 23 or 25 hours.
+const share = () => `${Math.round(20 + (80 * (midnight(1) - midnight(0))) / (midnight(4) - midnight(0)))}%`;
+
+const quota = (page: Page) => group(page, 'Working').locator('.quota');
+
+/** A question of jorch about the ceiling of today, decided now. */
+function decided(live: Live, decision: 'over' | 'wait') {
+  const day = new Date();
+  const target = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  addGate(live.registry, 'S1', {
+    target, subject: 'usage', options: '[["Launch until midnight","over",""],["Wait until tomorrow","wait",""]]',
+    state: 'decided', answer: 'made up', decision, decided_at: Date.now(),
+  });
+}
+
+test('D1, D2, D3: the quota under the slots follows its file alone, then a held plan says who it waits for', async ({ page, live }) => {
+  await clearOfMidnight();
+  const repo = repository();
+  await show(page, live, (registry) => queue(registry, repo, 1, 'pruning'));
+  await expect(quota(page)).toHaveText([
+    'Claude quota: not read yet. It comes after the first turn of a session started or resumed since the update', "Today's ceiling: unknown",
+  ]);
+  usage(live, 30, {}, { at: Date.now(), used: 7, resets: Date.now() + 3_600_000 });
+  await expect(quota(page)).toHaveText([
+    /^Claude quota, read at .+: 30% of the week used, 10 points of it today; reset .+$/, `Today's ceiling: ${share()}`,
+    /^5 hours: 7% used; reset .+$/,
+  ], { timeout: 10_000 });
+  const one = entry(page, 'Queue', 'pruning');
+  await expect(one).toContainText('↑Can start');
+
+  usage(live, 90);
+  await expect(quota(page).nth(1)).toHaveText(`Today's ceiling: ${share()}, passed: the orchestrator asks you before a launch`, { timeout: 10_000 });
+  await expect(one).toContainText('◆Waits for you');
+  await expect(one).toContainText('Waits for: your go-ahead, since the ceiling of the day is passed. Next: you.');
+  // Beside the entry of the made-up folder of the orchestrator.
+  const wait = entry(page, 'Waiting for you', 'The ceiling of the day');
+  await expect(wait).toHaveCount(1);
+  for (const text of ['The ceiling of the day is passed', 'Waiting for it: pruning. What runs goes on.',
+    'You: write to the orchestrator, S1 MAIN, in its window: it then asks you whether to launch.']) await expect(wait).toContainText(text);
+  await expect(wait.locator('pre')).toHaveText('jorch show S1');
+  await expect(page.getByRole('log').locator('p')).toHaveText(['Waiting for you: The ceiling of the day is passed']);
+
+  decided(live, 'wait');
+  await expect(one).toContainText('◷Waits for tomorrow', { timeout: 10_000 });
+  await expect(one).toContainText(/Waits for: tomorrow, as you said to wait \(G\d+\)\. Nothing is asked of you\./);
+  await expect(wait).toHaveCount(0);
+  await expect(quota(page).nth(1)).toContainText(/passed; you said to wait until tomorrow \(G\d+\)$/);
+  await expect(group(page, 'Stuck').getByRole('listitem')).toHaveText('Nothing is stuck.');
+});
+
+test('D4: a reset that passes reaches the page with nothing written, and so does a file that cannot be read', async ({ page, live }) => {
+  usage(live, 30, { resets: Date.now() + 8000 });
+  await show(page, live, () => {});
+  await expect(quota(page).first()).toContainText('30% of the week used');
+  await expect(quota(page).first()).toContainText(/the week was reset at .+, and nothing of it was read since$/, { timeout: 20_000 });
+  writeFileSync(join(live.registry.dir, 'usage.json'), 'half');
+  await expect(quota(page).first()).toHaveText('Claude quota: unknown: usage.json is not JSON', { timeout: 10_000 });
+  await expect(heading(page, 'Queue')).toHaveText('Queue: 0');
+});
+
+for (const size of SIZES) {
+  test(`D5: at ${size.width}, the quota and a held plan: axe finds nothing, nothing scrolls sideways`, async ({ page, live }) => {
+    await clearOfMidnight();
+    await page.setViewportSize(size);
+    const repo = repository();
+    await show(page, live, (registry) => {
+      usage(live, 90, {}, { at: Date.now(), used: 7, resets: Date.now() + 3_600_000 });
+      queue(registry, repo, 1, 'graft'.repeat(30));
+    });
+    await expect(quota(page)).toHaveCount(3);
+    await expect(entries(page, 'Waiting for you')).toContainText(['The ceiling of the day is passed']);
+    const violations = (await new AxeBuilder({ page: page as never }).analyze()).violations.map(({ id }) => id);
+    expect(violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+  });
+}

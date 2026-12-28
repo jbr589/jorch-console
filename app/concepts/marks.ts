@@ -102,6 +102,7 @@ export const LIVE_MARKS: Record<string, readonly [glyph: string, tone: Tone, wor
   'queue.prerequisite': ['…', 'idle', 'Waits for a plan'],
   'queue.no-slot': ['≡', 'awaiting-ci', 'No free slot'],
   'queue.instruction': ['■', 'stopped', 'Held by an instruction'],
+  'queue.over-quota': ['◷', 'idle', 'Waits for tomorrow'],
   'queue.start': ['↑', 'working', 'Can start'],
 
   'wait.unacknowledged': ['!', 'blocked', 'Not acknowledged'],

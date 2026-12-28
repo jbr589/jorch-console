@@ -14,6 +14,11 @@ const { SIGN, T, REPO, dead, makeRegistry, temporary } = made;
 const RESTART = { kind: 'orchestrator', former: 'S1', resume: null, keyed: null, command: `jorch start ${REPO} --permission-mode auto --replace` };
 const RESUME = { ...RESTART, resume: 'jorch resume S1' }; // it ran, and is gone
 const START = { kind: 'orchestrator', former: null, resume: null, keyed: null, command: 'jorch start <repository> --permission-mode <mode>' };
+// Without a `usage.json`.
+const NO_QUOTA = {
+  problem: null, read: null, week: null, reset: null, stale: false, five: null,
+  ceiling: { off: null, wrong: null, share: null, set: null, passed: false, yes: null, no: null },
+};
 // The entry of the run of `pruning` that needs a new go, while the orchestrator of its repository is there.
 const NO_GO = {
   kind: 'no-go', address: 'S2', name: 'RUN-S2', plan: 'pruning', repo: REPO, tell: { address: 'S1', name: 'MAIN' }, keyed: null, command: null,
@@ -62,6 +67,7 @@ test('overview: a closed run, a living orchestrator and a live run', (t) => {
     requests: [],
     stuck: [],
     slots: { total: 3, holders: [{ address: 'S3', plan: 'pruning' }] },
+    quota: NO_QUOTA,
     queue: [],
     running: [
       {
@@ -157,7 +163,7 @@ test('waiting: with no lease, the last holder says how to restart, and without o
 
 test('waiting: an empty registry holds only the orchestrator to start', (t) => {
   const slots = { total: 3, holders: [] };
-  assert.deepEqual(read(t), { waiting: [START], announced: [], instructions: [], requests: [], stuck: [], slots, running: [], queue: [], closed: [], closedTotal: 0, relieved: [], ahead: null, plans: [] });
+  assert.deepEqual(read(t), { waiting: [START], announced: [], instructions: [], requests: [], stuck: [], slots, quota: NO_QUOTA, running: [], queue: [], closed: [], closedTotal: 0, relieved: [], ahead: null, plans: [] });
 });
 
 test('waiting: the command quotes a path that the shell would cut, and names a mode that is not known', (t) => {

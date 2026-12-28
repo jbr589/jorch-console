@@ -8,6 +8,7 @@ import { described, holding, inForce, late } from './instructions.mjs';
 import { LAST_GO, levelSaid } from './level.mjs';
 import { doing, isAlive, observedState } from './observed.mjs';
 import { readQueue, readSlots } from './queue.mjs';
+import { dayKey, hasAct, readQuota } from './quota.mjs';
 import { payerOf } from './registry.mjs';
 import { lackOf, namesOf, refusalOf, word } from './repositories.mjs';
 import { notesOf, openRequests, requestRows, requestWaits } from './requests.mjs';
@@ -17,7 +18,7 @@ const RECENT = 20_000;
 // The start of a session that has just closed is its first event: a closure whose time is known is to have its duration.
 const STARTS = 500_000;
 // The rows, in the transaction of the reader: nothing is worked out here.
-function rows({ all, get, schema }) {
+function rows({ all, get, schema }, now) {
   const payer = payerOf(schema);
   // A gate with its answer stays `asked` until jorch has judged it: it no longer waits for the human.
   const gateAsked = (answer) => `EXISTS (SELECT 1 FROM gate
@@ -86,6 +87,13 @@ function rows({ all, get, schema }) {
       FROM plan LEFT JOIN repo ON repo.path = plan.repo WHERE plan.state = 'queued' ORDER BY since, plan.id`)
       // What the last go of this revision asks, from schema 6.
       .map((plan) => ({ ...plan, go: schema >= 6 ? get(LAST_GO, plan.id, plan.revision, null) : undefined })),
+    // The questions about the ceiling of today, and its corrections, the last decided one first.
+    usage: all(`SELECT * FROM gate WHERE type = 'arbitration' AND subject = 'usage' AND state IN ('asked', 'decided')
+      AND (target = ? OR target LIKE ?) ORDER BY decided_at DESC, id DESC`, dayKey(now), `${dayKey(now)} %`),
+    // The last turn that counts of a session without a key: it ages the reading of the quota.
+    worked: get(`SELECT max(event.at) AS at FROM event JOIN session ON session.address = event.actor
+      WHERE event.id > (SELECT max(id) FROM event) - ${RECENT} AND event.act = 'Stop' ${schema >= 4 ? 'AND session.key_file IS NULL' : ''}
+        AND event.at <= ?`, now - 2 * 60_000).at,
     slotFree: get(`SELECT object, at FROM notice WHERE kind = 'slot-free' ORDER BY id DESC LIMIT 1`),
     // The last question of the closure agreed ahead: once it is asked again, the former yes is over.
     closure: get(`SELECT id, subject, decision FROM gate WHERE type = 'closure' AND target = 'S0' ORDER BY id DESC LIMIT 1`),
@@ -203,7 +211,7 @@ function looked(read, names) {
 
 // The plans of the queue, each with the first thing that it waits for and who moves. `repo` and `name` are still those of the
 // registry: they join a plan to its prerequisites.
-function queued(read, { plans, lacks }, { total, holders }, living, instructions, mover) {
+function queued(read, { plans, lacks }, { total, holders }, living, instructions, mover, ceiling) {
   const states = new Map(read.plans.map((plan) => [`${plan.repo}\n${plan.name}`, plan.state]));
   const code = told(read);
   return read.queued.map(({ id, repo, name, path, since, go }, index) => {
@@ -214,14 +222,17 @@ function queued(read, { plans, lacks }, { total, holders }, living, instructions
     const lack = lacks.get(repo);
     const refused = read.schema >= 6 ? refusalOf(code.get(`${id}`)) : null;
     const wait = lack ? 'repository' : changed ? 'changed' : problem ? 'unreadable' : refused ? 'refused' : pending.length ? 'prerequisite'
-      : held ? 'instruction' : total === null ? 'setting' : holders.length >= total ? 'no-slot' : null;
+      : held ? 'instruction' : total === null ? 'setting' : holders.length >= total ? 'no-slot' : ceiling.held ? 'over-quota' : null;
     const alone = wait === 'instruction' || (wait === 'prerequisite' && !pending.some((one) => one.state === 'abandoned'));
-    const next = wait === null ? (living ? 'orchestrator' : 'restart') : wait === 'no-slot' ? mover : alone ? 'nobody' : 'human';
+    // After their wait, the ceiling asks nothing more of the human today.
+    const next = wait === null ? (living ? 'orchestrator' : 'restart') : wait === 'no-slot' ? mover : alone ? 'nobody'
+      : wait === 'over-quota' && ceiling.declined ? 'tomorrow' : 'human';
     return {
       id, repo, name, path, since, wait, problem: wait === 'repository' ? lack.problem : wait === 'refused' ? refused.problem : problem,
       requires: pending, held: wait === 'instruction' ? held : null, next, told: code.has(`${id}`) ? read.slotFree.at : null,
       level: read.schema >= 6 ? levelSaid(go, level) : null,
       ...(wait === 'refused' && { act: refused.act }),
+      ...(wait === 'over-quota' && ceiling.declined && { declined: ceiling.declined }),
     };
   });
 }
@@ -235,15 +246,27 @@ function asking(repository, read, there) {
 
 // What only the human can start. A new go that is asked or answered (`newGo`) is enough, unless git cannot be read to take it.
 // A plan that waits for the setting has its entry, that of the setting, one that waits for its repository that of the repository,
-// and one that waits for a slot those of the runs.
+// one that waits for a slot those of the runs, and those that wait for the ceiling one for all, `ceilingWaits`.
 function planWaits(queue, newGo, ask, names) {
-  const theirs = ['setting', 'repository', 'no-slot'];
+  const theirs = ['setting', 'repository', 'no-slot', 'over-quota'];
   return queue.filter(({ id, wait, next }) => next === 'human' && !theirs.includes(wait) && (wait === 'unreadable' || !newGo.has(id)))
     .map(({ id, repo, name, path, wait, requires, since, problem, act }) => ({
       kind: 'plan', repo: names.repository(repo), name: names.plan(repo, name), path, cause: wait, since, problem,
       ...(act && { act }), ...ask(repo, id),
       requires: wait === 'prerequisite' ? requires.filter((one) => one.state === 'abandoned').map((one) => names.plan(repo, one.name)) : [],
     }));
+}
+
+// The plans that the ceiling of the day holds for the human, while no question about it is on screen or being judged.
+function ceilingWaits(queue, read, open, reachable, names) {
+  const plans = queue.filter(({ wait, next }) => wait === 'over-quota' && next === 'human');
+  const asked = read.usage.some((gate) => gate.state === 'asked' && hasAct(gate, 'over')
+    && (gate.tool_use !== null || open.get(gate.session)?.observed === 'waiting'));
+  if (!plans.length || asked) return [];
+  return [{
+    kind: 'ceiling', plans: plans.map(({ repo, name }) => names.plan(repo, name)), since: null,
+    tell: reachable ? { address: reachable.address, name: reachable.name } : null,
+  }];
 }
 
 /** One entry for each repository that lacks something, by its short name. */
@@ -307,8 +330,7 @@ function agreedAhead({ closure }, now) {
   return ends === null || ends > now ? { gate: `G${closure.id}`, ends } : null;
 }
 
-function overview(read, dir) {
-  const now = Date.now();
+function overview(read, dir, now) {
   // Names are given last: what joins the rows stays the bare name and the path.
   const names = namesOf(read.repos);
   const observe = (session) => ({
@@ -348,7 +370,9 @@ function overview(read, dir) {
   const causes = new Map([...open.values()].map((session) =>
     [session.address, session === living || session.handover?.role === 'incoming' ? null : cause(session)]));
   const git = looked(read, names);
-  const queue = queued(read, git, slots, living, instructions, slotMover(slots, open, causes, living));
+  const ceiling = readQuota(dir, { gates: read.usage.filter((gate) => gate.state === 'decided'), worked: read.worked,
+    keyed: read.paying[0]?.payer === 'key' }, now);
+  const queue = queued(read, git, slots, living, instructions, slotMover(slots, open, causes, living), ceiling);
   const requests = openRequests(read, living, now, names);
   const reachable = living?.observed === 'handing-over' ? null : living; // else its window is gone
   const newGo = new Set([...asked.filter((gate) => gate.type === 'go').map((gate) => gate.planId), ...read.answered.map((one) => one.plan)]);
@@ -362,12 +386,14 @@ function overview(read, dir) {
   const waiting = [
     ...(setting.total === null ? [{ kind: 'setting', file: setting.file, problem: setting.problem }] : []),
     ...repositoryWaits(git.lacks), ...(living ? [] : [restart(known, holder?.observed === 'interrupted')]), ...gates,
-    ...runWaits(open, causes, newGo, ask, names), ...planWaits(queue, newGo, ask, names),
+    ...runWaits(open, causes, newGo, ask, names), ...ceilingWaits(queue, read, open, reachable, names),
+    ...planWaits(queue, newGo, ask, names),
     ...requestWaits(requests, read.notices, reachable), ...late(instructions, read.notices, open),
     ...handoverWaits(read.handovers, read.notices, open),
   ];
   const result = {
     waiting, announced: goes.map((gate) => entryOf(gate, false)), instructions: described(instructions, read.acknowledgements, [...open.values()], read.plans, names), requests, stuck: [], slots,
+    quota: ceiling.quota,
     running: [], relieved: [], ahead: agreedAhead(read, now),
   };
   for (const session of open.values()) {
@@ -423,8 +449,8 @@ function overview(read, dir) {
 }
 
 /** The outcome of one read of `registry`; with `ok`, its value is the `Overview`. */
-export function readOverview(registry) {
-  const result = registry.read(rows);
-  // The processes, the setting and git are looked at, and all is sorted, once the transaction is over.
-  return result.status === 'ok' ? { status: 'ok', value: overview(result.value, registry.dir) } : result;
+export function readOverview(registry, { now = Date.now() } = {}) {
+  const result = registry.read((tx) => rows(tx, now));
+  // The processes, the setting, the quota and git are looked at, and all is sorted, once the transaction is over.
+  return result.status === 'ok' ? { status: 'ok', value: overview(result.value, registry.dir, now) } : result;
 }

@@ -43,6 +43,7 @@ test('signs: those of the specification, each with its word', () => {
     'queue.prerequisite': '… Waits for a plan',
     'queue.no-slot': '≡ No free slot',
     'queue.instruction': '■ Held by an instruction',
+    'queue.over-quota': '◷ Waits for tomorrow',
     'queue.start': '↑ Can start',
     'wait.unacknowledged': '! Not acknowledged',
     'wait.handover': '⇄ Handover given up',

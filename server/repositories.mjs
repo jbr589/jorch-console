@@ -79,7 +79,7 @@ jorch repo add ${word(path)} --name ${label}`;
 // The codes of jorch that the page works out by itself, the three of the table above among them.
 const SEEN = new Set([
   'revision-changed', 'unreadable', 'no-plan', 'prerequisite', 'bad-config', 'moved', 'no-trunk',
-  'no-project-file', 'bad-project-file', 'not-trusted',
+  'no-project-file', 'bad-project-file', 'not-trusted', 'over-quota',
 ]);
 
 /** What a page says of a plan that jorch holds with `code`, or nothing for a code that the page works out by itself. */

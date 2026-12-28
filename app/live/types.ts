@@ -5,7 +5,8 @@ export type Status = 'live' | 'no-registry' | 'other-schema' | 'needs-recovery' 
 // `folder`: that of the registry, with `no-registry` only. `now`: when the message was written. A server of before gives neither.
 export interface Message { site: string | null; status: Status; readAt: number | null; schema: { found: number | null; known: number[] } | null; folder?: string; now?: number; overview?: Overview | null }
 export interface Overview {
-  waiting: Wait[]; announced: Announced[]; instructions: Instruction[]; requests: OpenRequest[]; stuck: Stuck[]; slots: Slots; running: Running[]; queue: Queued[]; closed: Closed[]; closedTotal?: number; relieved: Relieved[]; plans: PlanRow[];
+  waiting: Wait[]; announced: Announced[]; instructions: Instruction[]; requests: OpenRequest[]; stuck: Stuck[]; slots: Slots;
+  quota: Quota; running: Running[]; queue: Queued[]; closed: Closed[]; closedTotal?: number; relieved: Relieved[]; plans: PlanRow[];
   ahead: { gate: string; ends: number | null } | null; // the closure agreed ahead; `ends` null: until the human takes it back
 }
 
@@ -30,6 +31,8 @@ export type Wait =
   | { kind: 'plan'; repo: string; name: string; path: string; cause: 'changed' | 'prerequisite' | 'unreadable' | 'refused'; requires: string[];
       since: number | null; problem: string | null; act?: string } & Asking // `problem` as in `Queued`; `act` with `refused` only
   | { kind: 'no-go'; address: string; name: string; plan: string; repo: string } & Asking // a stuck session with `next: 'go'`
+  // The plans that the ceiling of the day holds, and the orchestrator to write to; null: once it is back.
+  | { kind: 'ceiling'; plans: string[]; tell: { address: string; name: string } | null; since: null }
   // `address` and `name`: of the orchestrator, in whose window to go; `since`: when it was asked.
   | { kind: 'request'; request: string; type: string; text: Cut; from: Party; address: string; name: string; notice: number; since: number | null }
   // `notice`: the number to give to `jorch ack`; `since`: when the oldest of the late instructions was given.
@@ -59,16 +62,32 @@ export interface Instruction {
   targets: string[]; // the repository, or `<plan> (<repository>)`; with several repositories, the full name of a plan
   sessions: { address: string; name: string; acknowledged: number | null; owes: boolean }[]; // `owes`: it must acknowledge, and has not
 }
+/** The share of the Claude quota used, and the ceiling of the day. */
+export interface Quota {
+  problem: string | null; // why `usage.json` cannot be used
+  read: number | null; // when the reading was made; null: none yet
+  week: { used: number; resets: number; today: number | null } | null; // `today`: points; null: unknown
+  reset: number | null; // when the week was reset, nothing of it read since; `week` is then null
+  stale: boolean; // sessions have worked since the reading
+  five: { used: number; resets: number; past: boolean } | null; // the window of 5 hours; `past`: reset since
+  ceiling: {
+    off: 'key' | 'none' | null; // why there is no ceiling at all
+    wrong: string | null; // what makes its setting unusable
+    share: number | null; // null: unknown, or none
+    set: string | null; passed: boolean; yes: string | null; no: string | null; // the gates that count, as `G<id>`
+  };
+}
 export interface Slots { total: number | null; holders: { address: string; plan: string }[] }
 export interface Queued {
   repo: string; name: string; path: string; since: number | null; // when the go was given
-  wait: 'repository' | 'changed' | 'refused' | 'prerequisite' | 'instruction' | 'setting' | 'no-slot' | 'unreadable' | null; // null: it can start
+  wait: 'repository' | 'changed' | 'refused' | 'prerequisite' | 'instruction' | 'setting' | 'no-slot' | 'over-quota' | 'unreadable' | null; // null: it can start
   held: Held | null; // with `instruction`
   // What stops the read, with `unreadable`, that the file is gone, with `changed`, or what is wrong, with `repository` and
   // `refused`: in the words of the console.
   problem: string | null;
   requires: { name: string; state: string | null }[]; // the prerequisites not done; null: no go was ever asked for it
-  next: 'nobody' | 'orchestrator' | 'restart' | 'human'; // `restart` and `human` are for the human; with `no-slot`, who frees a slot
+  next: 'nobody' | 'orchestrator' | 'restart' | 'human' | 'tomorrow'; // `restart` and `human` are for the human; with `no-slot`, who frees a slot
+  declined?: string; // with `over-quota` and `tomorrow`: the gate by which the human said to wait
   told: number | null; // when the last `slot-free` was written, if it names the plan
   level: string | null; // the level asked for the plan, as one text; null: nothing was asked, or nothing is known of it
 }

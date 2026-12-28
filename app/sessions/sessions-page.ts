@@ -19,6 +19,7 @@ import type { Closed, Instruction, Message, OpenRequest, Party, Queued, Slots, S
 import { Command } from '../ui/command';
 import { StatePill } from '../ui/state-pill';
 import { actWords } from './acts';
+import { quotaLines } from './quota';
 
 const TITLE = 'Sessions · jorch console'; // that of the route
 const NEXT: Record<Stuck['next'], string> = {
@@ -27,7 +28,8 @@ const NEXT: Record<Stuck['next'], string> = {
 const WAITS: Record<NonNullable<Queued['wait']> | 'nothing', string> = {
   repository: 'its repository', changed: 'a new go, since its file has changed', unreadable: 'git, to read its file',
   refused: 'jorch, which refuses to start it', prerequisite: 'another plan',
-  instruction: 'the end of instruction', setting: 'the setting of the slots', 'no-slot': 'a free slot', nothing: 'nothing, it can start',
+  instruction: 'the end of instruction', setting: 'the setting of the slots', 'no-slot': 'a free slot',
+  'over-quota': 'your go-ahead, since the ceiling of the day is passed', nothing: 'nothing, it can start',
 };
 const BLOCKS: Record<string, string> = {
   launch: 'every start and resume of a session', integration: 'every landing on the trunk', push: 'every push, which jorch does not enforce',
@@ -37,7 +39,7 @@ const ANSWERS: Record<OpenRequest['next'], string> = {
   addressee: 'the session asked', orchestrator: 'the orchestrator', restart: 'you: restart the orchestrator',
 };
 const MOVERS: Record<Queued['next'], string> = {
-  nobody: 'nobody', orchestrator: 'the orchestrator', restart: 'you: restart the orchestrator', human: 'you',
+  nobody: 'nobody', orchestrator: 'the orchestrator', restart: 'you: restart the orchestrator', human: 'you', tomorrow: 'nobody',
 };
 const WRONG: Record<Extract<Wait, { kind: 'plan' }>['cause'], string> = {
   changed: 'its file has changed', prerequisite: 'a prerequisite is abandoned', unreadable: 'it cannot be read',
@@ -54,7 +56,7 @@ const planKey = (plan: { repo: string; name: string; since: number | null }) => 
 const keyOf = (wait: Wait) => wait.kind === 'gate' ? wait.gate : wait.kind === 'plan' ? planKey(wait)
   : wait.kind === 'setting' ? wait.kind : wait.kind === 'request' ? wait.request : wait.kind === 'unacknowledged' ? `late ${wait.notice}`
   : wait.kind === 'handover' ? `handover ${wait.address}` : wait.kind === 'orchestrator' ? `orchestrator ${wait.former}`
-  : wait.kind === 'no-go' ? `no-go ${wait.address}` : wait.kind === 'repository' ? `repository ${wait.name}`
+  : wait.kind === 'no-go' ? `no-go ${wait.address}` : wait.kind === 'ceiling' ? wait.kind : wait.kind === 'repository' ? `repository ${wait.name}`
   : JSON.stringify(wait); // of a kind that the page does not know: all that it holds tells it from another one
 // A question in a quote has no rule to see when it is announced: it says who asks it.
 const saying = (wait: Wait) => wait.kind === 'gate'
@@ -62,6 +64,7 @@ const saying = (wait: Wait) => wait.kind === 'gate'
   : wait.kind === 'repository' ? `jorch cannot work in the repository ${wait.name}`
   : wait.kind === 'plan' ? `Plan ${wait.name} of ${wait.repo}: ${WRONG[wait.cause]}`
   : wait.kind === 'setting' ? 'The setting of the slots cannot be read'
+  : wait.kind === 'ceiling' ? 'The ceiling of the day is passed'
   : wait.kind === 'request' ? `${wait.request}, overdue: the orchestrator has not answered`
   : wait.kind === 'unacknowledged' ? `${wait.address} ${wait.name} has not acknowledged ${wait.instructions.join(', ')}`
   : wait.kind === 'no-go' ? `${wait.address} ${wait.name}: the plan ${wait.plan} needs a new go`
@@ -157,6 +160,13 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
               <p>File: <code>{{ wait.file }}</code></p>
               <p>What is wrong: {{ wait.problem }}.</p>
               <p>You: correct it. The orchestrator launches nothing until then.</p>
+            } @else if (wait.kind === 'ceiling') {
+              <h3>The ceiling of the day is passed</h3>
+              <p>Waiting for it: {{ wait.plans.join(', ') }}. What runs goes on.</p>
+              @if (wait.tell; as tell) {
+                <p>You: write to the orchestrator, {{ tell.address }} {{ tell.name }}, in its window: it then asks you whether to launch.</p>
+                <jc-command [command]="'jorch show ' + tell.address" />
+              } @else {<p>You: once the orchestrator is back, write to it in its window: it then asks you whether to launch.</p>}
             } @else if (wait.kind === 'request') {
               <h3>{{ wait.request }} · {{ wait.type }} <ng-container *ngTemplateOutlet="pill; context: { $implicit: mark('request.overdue', '') }" /></h3>
               <jc-cut-text [cut]="wait.text" [by]="'As ' + party(wait.from) + ' asks it:'" [folds]="true" />
@@ -284,6 +294,7 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
             chose to keep open, nor of one where you have written since it finished. To take it back, run this command in a terminal.</p>
           <jc-command [command]="'jorch gate withdraw ' + ahead.gate" />
         }
+        @for (line of quota(); track $index) {<p class="quota">{{ line }}</p>}
       }
       <ul class="pairs">
         @for (one of group.list(); track one.address) {
@@ -393,7 +404,8 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
             @if (one.held; as held) {
               <p>Waits for: {{ waits.instruction }} {{ held.instruction }}, in force {{ until(held.ends) }}.
                 Next: nobody until it ends: jorch refuses the launch to the orchestrator.</p>
-            } @else {<p>Waits for: {{ waits[one.wait ?? 'nothing'] }}. Next: {{ movers[one.next] }}.</p>}
+            } @else if (one.declined) {<p>Waits for: tomorrow, as you said to wait ({{ one.declined }}). Nothing is asked of you.</p>}
+            @else {<p>Waits for: {{ waits[one.wait ?? 'nothing'] }}. Next: {{ movers[one.next] }}.</p>}
             @if (one.problem) {<p class="text">What is wrong: {{ one.problem }}.</p>}
             @if (one.level) {<p>Level asked for: {{ one.level }}</p>}
             @for (before of one.requires; track before.name) {
@@ -507,6 +519,7 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
     li.panel { padding: var(--pad); }
     p { margin: .35rem 0 0; }
     .slots { margin-block: 0 .5rem; line-height: 1.5rem; overflow-wrap: anywhere; } /* a whole number of pixels: what is below keeps its place */
+    .quota { margin-block: 0 .5rem; line-height: 1.5rem; overflow-wrap: anywhere; }
     .text { white-space: pre-wrap; }
     .note { margin-block: 0 .5rem; color: var(--text-muted); font-size: var(--fs-s); }
     summary { padding-block: .7rem; cursor: pointer; }
@@ -580,6 +593,7 @@ export class SessionsPage {
     };
   });
   protected readonly queue = inTwoSteps(() => this.overview()?.queue, planKey);
+  protected readonly quota = computed(() => quotaLines(this.overview()?.quota, (at) => this.at(at)));
   protected readonly closed = inTwoSteps(() => this.overview()?.closed, addressOf);
   protected readonly relieved = inTwoSteps(() => this.overview()?.relieved, addressOf);
   /** Set at each message, and by the page itself, so that durations go on without one. */

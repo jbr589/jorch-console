@@ -10,8 +10,9 @@ in your browser what waits for you, what runs, what is stuck and what comes next
 ## What you see
 
 - **Sessions** (`/sessions`): five numbers that stay in view, for you, stuck, working, at rest and queued; then what waits for you, with the
-  answers of each question, what is stuck, what works, what is at rest and which slots are held, the queue with what each plan waits for, and
-  what was closed. When there are some, also your instructions in force, the open requests between sessions, and the orchestrators that
+  answers of each question, what is stuck, what works, what is at rest and which slots are held, the share of your Claude quota used with the
+  ceiling of the day, the queue with what each plan waits for, and what was closed. The share is shown with a jorch that keeps it in
+  `usage.json`. When there are some, also your instructions in force, the open requests between sessions, and the orchestrators that
   another one has relieved. A go or a closure that the orchestrator has only announced, without a question on screen, is apart, with the words
   that give it; a closure that you have agreed to ahead is said with what it covers. Where an act of yours is needed, the page says which,
   often with the command to copy.
