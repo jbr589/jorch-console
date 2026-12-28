@@ -1,5 +1,10 @@
 # jorch-console
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo-light.svg" width="320" alt="jorch-console">
+</picture>
+
 The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repositories. It shows
 in your browser what waits for you, what runs, what is stuck and what comes next. It only reads: you act in your terminal.
 

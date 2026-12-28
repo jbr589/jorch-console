@@ -6,7 +6,20 @@
     <base href="/">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
-    <link rel="icon" href="data:,">
+    <!-- By the theme of the browser, which draws the tab, not by that of the console. Firefox skips `media` and takes the last one: the
+         script puts the one of the theme there. Without JavaScript, the light one is last. -->
+    <link rel="icon" type="image/svg+xml" href="icons/icon-jorch-console-dark.svg" media="(prefers-color-scheme: dark)">
+    <link rel="icon" type="image/svg+xml" href="icons/icon-jorch-console.svg" media="(prefers-color-scheme: light)">
+    <script>
+      var dark = matchMedia('(prefers-color-scheme: dark)');
+      // Moved, not removed: both links stay in the page, for the next change of theme.
+      function placeIcon() {
+        var scheme = dark.matches ? 'dark' : 'light';
+        document.head.appendChild(document.querySelector('link[rel="icon"][media="(prefers-color-scheme: ' + scheme + ')"]'));
+      }
+      placeIcon();
+      dark.addEventListener('change', placeIcon);
+    </script>
     <script>
       // Before the first paint: the page is already written, the application would apply the choice too late.
       try {

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **A logo and a tab icon.** The README shows the logo of the console, and the tab of the browser has its icon, in the dark or the light form
+  by the theme of the browser, not by the theme chosen in the console.
 - **The Claude quota.** On Sessions, under the slots: the share of the week used, the part of it used today, the reset, the time of the reading,
   the window of 5 hours when there is one, and the ceiling of the day, with what you have said of it: your correction, your yes until midnight or
   your wait. A plan held by the ceiling says in the queue that it waits for you, with one entry in Waiting for you, or for tomorrow once you have

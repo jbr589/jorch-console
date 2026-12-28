@@ -19,6 +19,7 @@
             "tsConfig": "tsconfig.json",
             "outputPath": "dist",
             "styles": ["app/styles.css"],
+            "assets": [{ "glob": "*.svg", "input": "app/icons", "output": "icons" }],
             "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false },
             "outputHashing": "all",
             "extractLicenses": true
