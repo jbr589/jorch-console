@@ -173,3 +173,14 @@ export interface Idea {
   name: string; revision: string; title: string | null; // null: a file of another form
   source: string | null; state: 'open' | 'framed' | 'abandoned'; at: number | null; // in milliseconds
 }
+
+// `GET /api/costs`. `kept`: false before schema 7, whose registry keeps no cost; `sessions` is then empty.
+export interface Costs { kept: boolean; sessions: ClosedCost[] }
+// A closed session, as `jorch cost --json` says it, the last closed first. `cost`: null when jorch has not read it yet; `{}` when
+// it cannot be known. `estimate`: of a run only, absent when its text cannot be read, a string when it is no such figure.
+export interface ClosedCost {
+  address: string; name: string; type: string; repo: string | null; closedAt: number | null; minutes: number | null; reopened: boolean;
+  cost: { usd?: number | null; whole?: boolean; models?: Record<string, number>; read?: number; written?: number } | null;
+  estimate?: { minutes: number; usd: number } | string | null;
+  page: boolean; // it has the page of a run
+}

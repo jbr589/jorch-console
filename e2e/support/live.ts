@@ -23,8 +23,11 @@ export interface Live {
 // Never the real registry: what jorch told the session that runs the tests is taken away.
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('JORCH_')));
 
-async function serve(dir: string, port: number, cwd: string, read = dir): Promise<{ child: ChildProcess; port: number }> {
-  const child = spawn(process.execPath, [resolve('server/server.mjs')], {
+/** Loaded by node before the server: its clock is at `at` when it starts, and goes on. */
+const clockAt = (at: number) => `--import=data:text/javascript,const now=Date.now,ahead=${at}-now();Date.now=()=>now()+ahead`;
+
+async function serve(dir: string, port: number, cwd: string, read = dir, at = 0): Promise<{ child: ChildProcess; port: number }> {
+  const child = spawn(process.execPath, [...(at ? [clockAt(at)] : []), resolve('server/server.mjs')], {
     cwd,
     // Its home is the folder of the registry: its git reads no configuration of the machine.
     env: { ...env, PORT: String(port), JORCH_STATE_DIR: read, HOME: dir, XDG_CONFIG_HOME: dir }, stdio: ['ignore', 'pipe', 'inherit'],
@@ -38,14 +41,16 @@ async function serve(dir: string, port: number, cwd: string, read = dir): Promis
   throw new Error(`the server of the console has not started: ${out}`);
 }
 
-export const test = base.extend<{ live: Live; schema: number; rebuilt: boolean; absent: string }>({
+export const test = base.extend<{ live: Live; schema: number; rebuilt: boolean; absent: string; at: number }>({
   // The schema of the registry: the last one, unless a test asks for a former one.
   schema: [8, { option: true }],
   // A test that changes the built site has a server of its own copy: the other ones read `dist`.
   rebuilt: [false, { option: true }],
   // The server reads instead a folder of this name, under that of the registry, which is not there.
   absent: ['', { option: true }],
-  live: async ({ schema, rebuilt, absent }, use) => {
+  // The time of the clock of the server: that of the machine, unless a test asks for another one.
+  at: [0, { option: true }],
+  live: async ({ schema, rebuilt, absent, at }, use) => {
     const cleanups: (() => void)[] = [];
     const after = { after: (one: () => void) => cleanups.push(one) };
     const registry = makeRegistry(after, { timeout: 5000, schema });
@@ -53,7 +58,7 @@ export const test = base.extend<{ live: Live; schema: number; rebuilt: boolean; 
     const cwd = rebuilt ? temporary(after) : process.cwd();
     if (rebuilt) cpSync('dist/browser', join(cwd, 'dist/browser'), { recursive: true });
     const read = join(registry.dir, absent);
-    let running = await serve(registry.dir, 0, cwd, read);
+    let running = await serve(registry.dir, 0, cwd, read, at);
     const { port } = running;
     const stop = async () => {
       const { child } = running;
@@ -65,7 +70,7 @@ export const test = base.extend<{ live: Live; schema: number; rebuilt: boolean; 
     await use({
       url: `http://127.0.0.1:${port}`, port, registry, stop, site: join(cwd, 'dist/browser'),
       server: () => running.child,
-      start: async () => { running = await serve(registry.dir, port, cwd, read); },
+      start: async () => { running = await serve(registry.dir, port, cwd, read, at); },
     });
     await stop();
     cleanups.forEach((one) => one());

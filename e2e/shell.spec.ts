@@ -3,7 +3,7 @@ import { Page, expect } from '@playwright/test';
 import { test } from './support/live';
 import { PAGES, SIZES, THEMES, at, barBox, open, openSettings, settingsButton, watch } from './support/site';
 
-const LATER = ['Costs'];
+const VIEWS = ['Concepts', 'Sessions', 'Plans', 'Ideas', 'Costs'];
 
 for (const theme of THEMES) {
   for (const size of SIZES) {
@@ -48,10 +48,10 @@ for (const theme of THEMES) {
         await open(page, '/', theme);
         const { height } = await barBox(page);
         expect(height).toBeLessThanOrEqual(size.width === 390 ? size.height * 0.15 : 60);
-        // The brand and the views to come leave the row under 640 px: only what is drawn is compared.
+        // The brand leaves the row under 640 px: only what is drawn is compared.
         const middles = await page.locator('.brand, header li, header button[aria-controls]').evaluateAll((cells) =>
           cells.map((cell) => cell.getBoundingClientRect()).filter((box) => box.height > 0).map((box) => Math.round(box.top + box.height / 2)));
-        expect(middles).toHaveLength(size.width < 640 ? 5 : 7);
+        expect(middles).toHaveLength(size.width < 640 ? 6 : 7);
         expect(Math.max(...middles) - Math.min(...middles), `one row: ${middles}`).toBeLessThanOrEqual(2);
       });
 
@@ -83,29 +83,16 @@ for (const theme of THEMES) {
         expect((await page.locator('#probe-4').boundingBox())!.y).toBeGreaterThanOrEqual((await barBox(page)).bottom);
       });
 
-      test('nav: the views to come are text marked "soon", the current view shows without colour', async ({ page }) => {
+      test('nav: five links, the current view shows without colour', async ({ page }) => {
         await open(page, '/', theme);
         const nav = page.getByRole('navigation', { name: 'Views' });
-        // What a screen reader gets: four links, then, from 640 px, a word followed by "soon".
+        // What a screen reader gets: five links.
         await expect(nav).toMatchAriaSnapshot(`
           - navigation "Views":
-            - list:
+            - list:${VIEWS.map((name) => `
               - listitem:
-                - link "Concepts"
-              - listitem:
-                - link "Sessions"
-              - listitem:
-                - link "Plans"
-              - listitem:
-                - link "Ideas"${size.width < 640 ? '' : `
-              - listitem: Costs soon`}
+                - link "${name}"`).join('')}
         `);
-        for (const name of size.width < 640 ? [] : LATER) {
-          const entry = nav.getByRole('listitem').filter({ hasText: name });
-          await expect(entry.getByText('soon', { exact: true })).toBeVisible();
-          await expect(entry.getByText('soon', { exact: true })).toHaveCSS('border-top-style', 'dashed');
-          await expect(entry.locator('a, button, [tabindex]')).toHaveCount(0);
-        }
         const current = nav.getByRole('link', { name: 'Concepts' });
         await expect(current).toHaveAttribute('aria-current', 'page');
         await expect(current).toHaveCSS('text-decoration-line', 'underline');
@@ -156,21 +143,20 @@ for (const theme of THEMES) {
 }
 
 for (const width of [360, 390, 480, 639, 640, 800]) {
-  test(`D7: at ${width} px the four views are whole in their row, without scrolling`, async ({ page }) => {
+  test(`D7: at ${width} px the five views are whole in their row, without scrolling`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page, '/', 'dark');
     const nav = page.getByRole('navigation', { name: 'Views' });
     const row = (await nav.boundingBox())!;
-    for (const name of ['Concepts', 'Sessions', 'Plans', 'Ideas']) {
+    for (const name of VIEWS) {
       const box = (await nav.getByRole('link', { name }).boundingBox())!;
       expect(box.x, name).toBeGreaterThanOrEqual(row.x);
       expect(box.x + box.width, name).toBeLessThanOrEqual(row.x + row.width);
     }
     expect(row.x + row.width).toBeLessThanOrEqual(width);
-    // From 640 px, what is not a view is drawn too, and all of it still fits.
+    // From 640 px, the brand is drawn too, and all of it still fits.
     expect(await nav.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollLeft])).toEqual([0, 0]);
     await expect(page.locator('.brand')).toBeVisible({ visible: width >= 640 });
-    await expect(nav.getByText('soon', { exact: true })).toBeVisible({ visible: width >= 640 });
   });
 }
 
@@ -217,8 +203,8 @@ for (const size of SIZES) {
   test.describe(`keyboard at ${size.width}`, () => {
     test.use({ viewport: size });
 
-    test('keyboard: the order of the tab stops, none for the views to come', async ({ page }) => {
-      const bar = ['Skip to content', ...(size.width < 640 ? [] : ['jorch console']), 'Concepts', 'Sessions', 'Plans', 'Ideas', 'Display settings'];
+    test('keyboard: the order of the tab stops, each view a stop', async ({ page }) => {
+      const bar = ['Skip to content', ...(size.width < 640 ? [] : ['jorch console']), ...VIEWS, 'Display settings'];
       // The bar comes first; the links of the introduction follow it.
       await open(page, '/', 'dark');
       expect((await tabOrder(page)).slice(0, bar.length)).toEqual(bar);

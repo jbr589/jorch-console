@@ -24,6 +24,10 @@ in your browser what waits for you, what runs, what is stuck and what comes next
 - **A run** (`/sessions/<address>`): its steps, from your go to its closure. When its plan asks that you try the work before the merge, the
   commit to try, whether it waits for your yes, and whether that yes still holds.
 - **Plans** (`/plans`): each plan for which a go was asked, with its state, its last run and its notes.
+- **Costs** (`/costs`): what your closed sessions have cost, at API prices, which is not your bill if you pay a subscription: the total with
+  a bar for each day, then a table with the time and the cost of each session, beside the estimate of its plan for a run. Over 7 days, 14
+  days or all, by repository, type or words, sorted by any column; the address of the page keeps what you chose. It needs a jorch that keeps
+  the costs, from 0.2.0.
 - **Ideas** (`/ideas`): the ideas that `jorch idea` has captured in your repositories: the open ones, the oldest first, then the framed and
   the set aside. Tick some, and the page gives the command that sets them aside, to run in a terminal with jorch 0.2.0 or later. Up to
   schema 5 of the registry, `jorch idea` acts on the repository of your orchestrator alone, and only its ideas can be ticked. From schema
@@ -118,8 +122,9 @@ Update the console, [as above](#update-and-come-from-010), when it is the one be
 - It **runs git** in your repositories: two reads for the plans that wait; from schema 6, three for each repository where work is open,
   or, when it is the only one, where a plan waits, to tell what it lacks; three for the ideas while the page Ideas is open, and, with
   several repositories, one more for each; for a run that you have accepted and that is not merged, where its worktree is and whether
-  the plan on the trunk has changed; and, from schema 6, when the page of a run is opened, the text of its plan, once for each revision,
-  for the level that it asks. These reads write nothing and ask no network.
+  the plan on the trunk has changed; from schema 6, when the page of a run is opened, the text of its plan, once for each revision,
+  for the level that it asks; and, while the page Costs is open, the text of the plan of each closed run, once for each revision, for its
+  estimate. These reads write nothing and ask no network.
 - The pages load nothing from outside your machine.
 - **"Waiting for you" does not list everything.** It leaves out the permission prompts of a session, the questions that it asks in a dialog
   without jorch, and some of what jorch has to tell you: a turn of a run that failed or that you stopped, an answer that nothing proves to
@@ -130,8 +135,6 @@ Update the console, [as above](#update-and-come-from-010), when it is the one be
   that is not approved, and your only repository when it is gone or without its trunk. `jorch status` lists it.
 - A browser keeps six connections to the server, and each tab on a live page holds one. With six such tabs, a seventh stays blank or waits
   until you close one.
-- It shows no cost yet: from schema 7, the registry keeps what each closed session has cost, which the console does not show yet, and the
-  "Costs" tab of the top bar is not built.
 
 ## Report a problem
 

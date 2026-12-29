@@ -13,6 +13,7 @@ export const PAGES: readonly { path: string; title: string; heading: string; liv
   { path: '/sessions/S2', title: 'S2 · jorch console', heading: 'S2 RUN-S2', live: true },
   { path: '/plans', title: 'Plans · jorch console', heading: 'Plans', live: true },
   { path: '/ideas', title: 'Ideas · jorch console', heading: 'Ideas', live: true },
+  { path: '/costs', title: 'Costs · jorch console', heading: 'Costs', live: true },
 ];
 export const SIZES = [{ width: 1440, height: 900 }, { width: 800, height: 900 }, { width: 390, height: 844 }] as const;
 export const THEMES = ['dark', 'light'] as const;
@@ -28,7 +29,7 @@ export async function open(page: Page, path: string, theme: Theme): Promise<void
   await page.addInitScript((value) => localStorage.setItem('jc.theme', value), theme);
   // The feed of a live page stays open for ever: the network is never idle there, its first message is waited for instead.
   const { pathname } = new URL(path, 'http://site');
-  const live = pathname.startsWith('/sessions') || pathname === '/plans' || pathname === '/ideas';
+  const live = pathname.startsWith('/sessions') || pathname === '/plans' || pathname === '/ideas' || pathname === '/costs';
   await page.goto(path, { waitUntil: live ? 'load' : 'networkidle' });
   if (live) await expect(connection(page)).toContainText('Live');
   // The page of a run is read apart from the feed.

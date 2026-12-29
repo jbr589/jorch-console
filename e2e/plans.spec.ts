@@ -156,7 +156,7 @@ test('D3: a text of the registry that holds HTML stays text', async ({ page, liv
   await expect(page.locator('#content').locator('img, b')).toHaveCount(0);
 });
 
-test('D4: in the menu, Plans is a link, current on /plans only, by its shape too; Costs stays soon', async ({ page, live }) => {
+test('D4: in the menu, Plans is a link, current on /plans only, by its shape too', async ({ page, live }) => {
   const nav = page.getByRole('navigation', { name: 'Views' });
   const plans = nav.getByRole('link', { name: 'Plans' });
   for (const path of ['/', '/sessions', '/sessions/S2', '/no-such-page']) {
@@ -169,7 +169,6 @@ test('D4: in the menu, Plans is a link, current on /plans only, by its shape too
   await expect(plans).toHaveAttribute('aria-current', 'page');
   await expect(plans).toHaveCSS('text-decoration-thickness', '3px');
   for (const name of ['Concepts', 'Sessions']) await expect(nav.getByRole('link', { name })).not.toHaveAttribute('aria-current');
-  await expect(nav.getByRole('listitem').filter({ hasText: 'Costs' })).toHaveText('Costs soon');
   // The longer row of views is still whole on a small screen.
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await nav.evaluate((row) => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(0);

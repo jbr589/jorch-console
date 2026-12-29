@@ -256,7 +256,6 @@ test('the menu: Sessions is a link, current on /sessions and under it, by its sh
   await nav.getByRole('link', { name: 'Concepts' }).click();
   await expect(sessions).not.toHaveAttribute('aria-current');
   await expect(sessions).toHaveCSS('text-decoration-line', 'none');
-  await expect(nav.getByRole('listitem').filter({ hasText: 'Costs' })).toHaveText('Costs soon');
 });
 
 test('the other pages ask nothing to /api, and the feed stops when the reader leaves the live pages', async ({ page, live }) => {

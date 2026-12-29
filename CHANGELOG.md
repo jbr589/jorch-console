@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Costs.** A new page shows what your closed sessions have cost, at API prices: the total with a bar for each day, then a table of the
+  sessions with their time and cost, beside the estimate of the plan for a run. It filters by period, repository, type and words, sorts by any
+  column, and keeps the choice in its address. "Costs" is now a link of the bar. It reads the texts of the plans of closed runs with git, and
+  needs a registry of schema 7 or later.
 - **A logo and a tab icon.** The README shows the logo of the console, and the tab of the browser has its icon, in the dark or the light form
   by the theme of the browser, not by the theme chosen in the console.
 - **The Claude quota.** On Sessions, under the slots: the share of the week used, the part of it used today, the reset, the time of the reading,

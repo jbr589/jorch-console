@@ -800,8 +800,8 @@ async function answers(t) {
     api: [
       ['the feed', 200, '/api/overview'], ['a run', 200, '/api/runs/S2'], ['no such run', 404, '/api/runs/S999'],
       ['no address of a run', 404, '/api/runs/other'], ['no such read', 404, '/api/other'], ['the ideas', 200, '/api/ideas'],
-      ['the text of an idea', 200, idea], ['no such idea', 404, '/api/ideas/a1b2c3'],
-      ...['/api/overview', '/api/runs/S2', '/api/ideas', idea].flatMap((path) => [
+      ['the text of an idea', 200, idea], ['no such idea', 404, '/api/ideas/a1b2c3'], ['the costs', 200, '/api/costs'],
+      ...['/api/overview', '/api/runs/S2', '/api/ideas', '/api/costs', idea].flatMap((path) => [
         ['a 403 for the Host', 403, path, host], ['a 403 for the Origin', 403, path, origin],
         ['a 403 for another page', 403, path, foreign], ['a 405', 405, path, post],
       ]),
@@ -827,6 +827,7 @@ test('doors: every answer under /api/ is kept by nobody, whatever its status', l
   registry.exec('UPDATE meta SET schema = schema + 1');
   await kept('a run that cannot be read', 503, '/api/runs/S2');
   await kept('ideas that cannot be read', 503, '/api/ideas');
+  await kept('costs that cannot be read', 503, '/api/costs');
 });
 
 test('doors: a read asked by another page is refused, one of its own or without the header is not, nor is a page of the site', limit, async (t) => {
@@ -1031,6 +1032,78 @@ test('etag: the ideas are answered 304 to their value, and whole after a new ide
   assert.match((await changed(server, '/api/ideas', first)).body, /Plums/);
 });
 
+/**
+ * A registry with two closed runs, each with the estimate of its text, in the repository of `acts`; and a server whose git is the
+ * script of `fake`, which writes each call of `cat-file` in `calls`.
+ */
+async function costed(t, fake = '') {
+  const { registry, acts } = ideasRegistry(t);
+  const text = (usd) => `---\nid: made-up\n---\n\n## Task\n\n- estimate: 40 min, ${usd} $\n\nDo it.\n`;
+  for (const [id, revision] of [[2, acts.plan('a', '', text(3))], [3, acts.plan('b', '', text(4))]]) {
+    made.addSession(registry, `S${id}`, { repo: acts.dir, state: 'closed', closed_at: id, cost: '{"usd":2,"models":{},"whole":true}' });
+    registry.insert('transcript', { session: `S${id}`, harness_id: `S${id}`, path: `/made/up/S${id}` });
+    registry.insert('run', { id, plan: 1, session: `S${id}`, revision, version: 'test', live: 0 });
+  }
+  const bin = temporary(t);
+  const calls = join(bin, 'calls');
+  writeFileSync(calls, '');
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+[ "$3" = cat-file ] && echo "$3" >> ${calls} && { ${fake || ':'}; }
+PATH='${process.env.PATH}' exec git "$@"
+`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const own = { HOME: registry.dir, XDG_CONFIG_HOME: registry.dir, PATH: `${bin}:${process.env.PATH}` };
+  const server = await launch(t, { dir: registry.dir, own });
+  const count = () => readFileSync(calls, 'utf8').split('\n').filter(Boolean).length;
+  const given = (answer) => JSON.parse(answer.body).sessions.map((one) => [one.address, one.cost.usd, one.estimate?.usd ?? null]);
+  return { registry, acts, server, count, given };
+}
+
+test('costs: two requests at once, and those after them, read each text once; the answer has the amounts and the estimates', limit, async (t) => {
+  const { server, count, given } = await costed(t, 'sleep .5');
+  const both = await Promise.all([ask(server, '/api/costs'), ask(server, '/api/costs?again')]);
+  for (const answer of [...both, await ask(server, '/api/costs')]) {
+    assert.equal(answer.headers['content-type'], 'application/json; charset=utf-8');
+    assert.deepEqual([JSON.parse(answer.body).kept, given(answer)], [true, [['S3', 2, 4], ['S2', 2, 3]]]);
+  }
+  assert.equal(count(), 1);
+});
+
+test('costs: a git that does not answer gives the amounts, holds nothing else, and is not called again for a minute', limit, async (t) => {
+  const { server, count, given } = await costed(t, 'exec sleep 20');
+  let answered = false;
+  const costs = ask(server, '/api/costs').then((answer) => {
+    answered = true;
+    return answer;
+  });
+  while (!count()) await pause(10);
+  const from = performance.now();
+  const client = await connect(t, server);
+  assert.equal((await client.next()).status, 'live');
+  assert.ok(performance.now() - from < 2500, `the overview waits for the costs: ${performance.now() - from} ms`);
+  assert.equal(answered, false);
+  assert.deepEqual(given(await costs), [['S3', 2, null], ['S2', 2, null]]);
+  const again = performance.now();
+  assert.deepEqual(given(await ask(server, '/api/costs')), [['S3', 2, null], ['S2', 2, null]]);
+  assert.ok(performance.now() - again < 2500, `asked again: ${performance.now() - again} ms`);
+  assert.equal(count(), 1);
+  assert.equal((await server.end()).err.match(/the estimates of the plans cannot be read: git did not answer/g).length, 1);
+});
+
+test('costs: without git at all, the amounts are there', limit, async (t) => {
+  const { registry, server: other, given } = await costed(t);
+  await other.end();
+  const server = await launch(t, { dir: registry.dir, own: { PATH: temporary(t) } });
+  assert.deepEqual(given(await ask(server, '/api/costs')), [['S3', 2, null], ['S2', 2, null]]);
+});
+
+test('etag: the costs are answered 304 to their value, and whole after a change in the registry', limit, async (t) => {
+  const { registry, server } = await costed(t);
+  const first = await unchanged(server, '/api/costs');
+  registry.exec(`UPDATE session SET cost = '{"usd":9,"models":{},"whole":true}' WHERE address = 'S2'`);
+  await changed(server, '/api/costs', first);
+});
+
 test('etag: a 404 and a 503 have none', limit, async (t) => {
   const registry = makeRegistry(t);
   made.liveRun(registry);
@@ -1043,6 +1116,7 @@ test('etag: a 404 and a 503 have none', limit, async (t) => {
   registry.exec('UPDATE meta SET schema = schema + 1');
   await none(503, '/api/runs/S2');
   await none(503, '/api/ideas');
+  await none(503, '/api/costs');
 });
 
 test('sessions: the address of a session gives the shell, other unknown addresses are not found', limit, async (t) => {

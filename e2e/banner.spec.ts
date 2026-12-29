@@ -397,7 +397,7 @@ function two(registry: any) {
   addGate(registry, 'S2', { plan: 2 });
   addGate(registry, 'S1', { plan: 2, type: 'go', subject: '', question: 'Give the go?' });
 }
-const PAGES_OF_THE_MENU = [['/sessions', TITLE], ['/plans', 'Plans · jorch console'], ['/ideas', 'Ideas · jorch console'], ['/sessions/S2', 'S2 · jorch console']];
+const PAGES_OF_THE_MENU = [['/sessions', TITLE], ['/plans', 'Plans · jorch console'], ['/ideas', 'Ideas · jorch console'], ['/costs', 'Costs · jorch console'], ['/sessions/S2', 'S2 · jorch console']];
 
 test('D6: every live page has the number in the menu, which changes under it; only Sessions has it in the title of the tab', async ({ page, live }) => {
   test.setTimeout(60_000);
@@ -450,13 +450,13 @@ test.describe('a site built again', () => {
   });
 });
 
-test('D6: at 360 px the four views are whole in their row with "Sessions (12)", without scrolling', async ({ page, live }) => {
+test('D6: at 360 px the five views are whole in their row with "Sessions (12)", without scrolling', async ({ page, live }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await show(page, live, (registry) => loaded(registry, { gates: 12 }));
   const nav = page.getByRole('navigation', { name: 'Views' });
   await expect(menu(page)).toHaveText('Sessions (12)');
   const row = (await nav.boundingBox())!;
-  for (const name of ['Concepts', 'Sessions (12)', 'Plans', 'Ideas']) {
+  for (const name of ['Concepts', 'Sessions (12)', 'Plans', 'Ideas', 'Costs']) {
     const box = (await nav.getByRole('link', { name }).boundingBox())!;
     expect(box.x, name).toBeGreaterThanOrEqual(row.x);
     expect(box.x + box.width, name).toBeLessThanOrEqual(row.x + row.width);

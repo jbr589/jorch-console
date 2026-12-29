@@ -5,12 +5,11 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationError, NavigationSkipped, NavigationStart, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { waiting } from '../live/waiting';
-import { Soon } from './soon';
 import { ThemeControl } from './theme';
 
 @Component({
   selector: 'jc-top-bar',
-  imports: [RouterLink, Soon, ThemeControl],
+  imports: [RouterLink, ThemeControl],
   template: `
     <header class="bar" #bar>
       <div class="row">
@@ -21,7 +20,7 @@ import { ThemeControl } from './theme';
             <li><a routerLink="/sessions" [attr.aria-current]="onSessions() ? 'page' : null">Sessions{{ waiting() ? ' (' + waiting() + ')' : '' }}</a></li>
             <li><a routerLink="/plans" [attr.aria-current]="onPlans() ? 'page' : null">Plans</a></li>
             <li><a routerLink="/ideas" [attr.aria-current]="onIdeas() ? 'page' : null">Ideas</a></li>
-            <li jcSoon="Costs"></li>
+            <li><a routerLink="/costs" [attr.aria-current]="onCosts() ? 'page' : null">Costs</a></li>
           </ul>
         </nav>
         <button class="btn toggle" #toggle type="button" title="Display settings" aria-controls="display-settings"
@@ -55,10 +54,10 @@ import { ThemeControl } from './theme';
     [role="alert"] p { margin: 0; padding: .35rem 1.25rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: var(--fs-s); }
     .settings { display: flex; justify-content: flex-end; padding: .35rem 1.25rem; border-top: 1px solid var(--border); }
     .settings[hidden] { display: none; }
-    /* The four views are whole from 360 px: the brand, which leads where the first one does, and the views to come give them their room. */
-    @media (width < 640px) { .brand, li[jcSoon] { display: none; } }
+    /* The five views are whole from 360 px: the brand, which leads where the first one does, gives them its room. */
+    @media (width < 640px) { .brand { display: none; } }
     @media (width < 480px) { .row { gap: .4rem; padding-inline: .75rem; } .settings { padding-inline: .75rem; } }
-    @media (width < 480px) { ul { gap: 0; } nav a { padding-inline: .4rem; } }
+    @media (width < 480px) { ul { gap: 0; } nav a { padding-inline: .2rem; } }
   `,
 })
 export class TopBar {
@@ -77,6 +76,7 @@ export class TopBar {
   protected readonly onSessions = computed(() => /^\/sessions([/?#]|$)/.test(this.url()));
   protected readonly onPlans = computed(() => /^\/plans([?#]|$)/.test(this.url()));
   protected readonly onIdeas = computed(() => /^\/ideas([?#]|$)/.test(this.url()));
+  protected readonly onCosts = computed(() => /^\/costs([?#]|$)/.test(this.url()));
 
   constructor() {
     const root = inject(DOCUMENT).documentElement;

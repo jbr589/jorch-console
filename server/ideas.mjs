@@ -38,7 +38,7 @@ export const readRepos = (registry) => registry.read(({ all, get, schema }) => {
 
 // One call. `status` is null when git cannot be run, for the reason `cause`, or with `late` when the call is given up: the limit is
 // that of the server, whatever becomes of the process, which may outlive SIGKILL.
-function git(repo, args, input) {
+export function git(repo, args, input) {
   return new Promise((resolve) => {
     let timer;
     const done = (result) => {
@@ -70,16 +70,21 @@ function git(repo, args, input) {
   });
 }
 
-// The texts of an answer of `cat-file --batch`, cut by their sizes in bytes; null when one is `missing` or cut short.
-function texts(stdout, revisions) {
+// The texts of an answer of `cat-file --batch`, cut by their sizes in bytes, without the revisions that are `missing` or no blob;
+// null when the answer is cut short.
+export function texts(stdout, revisions) {
   const found = new Map();
   let at = 0;
   for (const revision of revisions) {
     const line = stdout.indexOf('\n', at);
-    const size = Number(stdout.toString('latin1', at, Math.max(line, at)).match(/^[0-9a-f]+ blob (\d+)$/)?.[1] ?? NaN);
-    const end = line + 1 + size;
+    if (line < 0) return null;
+    const head = stdout.toString('latin1', at, line);
+    at = line + 1;
+    if (/ (missing|ambiguous)$/.test(head)) continue;
+    const [, type, size] = head.match(/^[0-9a-f]+ (\w+) (\d+)$/) ?? [];
+    const end = at + Number(size);
     if (!(end < stdout.length)) return null;
-    found.set(revision, stdout.toString('utf8', line + 1, end));
+    if (type === 'blob') found.set(revision, stdout.toString('utf8', at, end));
     at = end + 1;
   }
   return found;
@@ -154,7 +159,8 @@ export function ideasReader() {
     ]);
     if (log?.late) state.silentLog = performance.now() + MINUTE;
     const read = cat?.status === 0 ? texts(cat.stdout, unread) : null;
-    if (cat && !read) return failed(wrong(cat, repo) ?? `git cannot read the ideas in ${repo}`);
+    // Here one text that is not there fails the whole read.
+    if (cat && !(read && read.size === unread.length)) return failed(wrong(cat, repo) ?? `git cannot read the ideas in ${repo}`);
     for (const [revision, text] of read ?? []) state.texts.set(revision, idea(text));
     const whole = log?.status === 0;
     const days = whole ? arrivals(log.stdout.toString()) : state.arrived;

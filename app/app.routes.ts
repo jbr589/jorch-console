@@ -22,6 +22,7 @@ export const routes: Routes = [
   { path: 'sessions/:address', canMatch: [(_, segments) => /^S\d+$/.test(`${segments[1]}`)], title: ({ params }) => `${params['address']} · jorch console`, loadComponent: () => import('./sessions/run-page').then((page) => page.RunPage) },
   { path: 'plans', title: 'Plans · jorch console', loadComponent: () => import('./plans/plans-page').then((page) => page.PlansPage) },
   { path: 'ideas', title: 'Ideas · jorch console', loadComponent: () => import('./ideas/ideas-page').then((page) => page.IdeasPage) },
+  { path: 'costs', title: 'Costs · jorch console', loadComponent: () => import('./costs/costs-page').then((page) => page.CostsPage) },
   // The concept pages too, with their text. After the live pages, which then never load it.
   { path: '', loadChildren: () => import('./concepts/concept.routes').then((concepts) => concepts.conceptRoutes) },
   // `404` is written as a static page of its own: the one a host gives for an unknown address.

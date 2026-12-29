@@ -1,5 +1,5 @@
 // The server of the console, on the loopback address only: the built site, the overview of the registry, pushed as it
-// changes, one run and the ideas of the trunks when they are asked for. What a client already has is not sent again.
+// changes, one run, the costs and the ideas of the trunks when they are asked for. What a client already has is not sent again.
 // node server/server.mjs (PORT, 4174 by default).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import lock from '../content/registry.lock.json' with { type: 'json' };
 import { answer, listen, reply, ROOT } from '../scripts/serve.mjs';
+import { estimatesReader, readCosts } from './costs.mjs';
 import { ideasReader, readRepos } from './ideas.mjs';
 import { readOverview } from './overview.mjs';
 import { openRegistry } from './registry.mjs';
@@ -197,6 +198,13 @@ async function replyIdeas(response, ideas, failures) {
   });
 }
 
+// As the ideas: nobody waits for git but the one who asks, and what it does not give leaves the amounts.
+async function replyCosts(response, estimates, failures) {
+  const { status, value } = readOnce(failures, readCosts);
+  if (status !== 'ok') return sendJson(response, 503, { status });
+  sendRead(response, { kept: value.kept, sessions: await estimates(value.sessions) });
+}
+
 // No handler of SIGINT and SIGTERM: by default they end the process at once, whoever is connected.
 async function start() {
   // A reader of the output may leave, as `less` does: what is written to it after that is lost, and the server goes on.
@@ -204,6 +212,7 @@ async function start() {
   const subscribe = overviewFeed();
   const readFailures = failureLog();
   const ideas = ideasReader();
+  const estimates = estimatesReader();
   const server = createServer((request, response) => {
     const { host, origin, 'sec-fetch-site': from } = request.headers;
     const { port } = server.address();
@@ -232,6 +241,7 @@ async function start() {
       const address = path.match(/^\/api\/runs\/(S\d+)$/)?.[1];
       return address ? replyRun(response, address, readFailures) : reply(response, 404, 'not found');
     }
+    if (path === '/api/costs') return replyCosts(response, estimates, readFailures);
     if (path === '/api/ideas') return replyIdeas(response, ideas, readFailures);
     // Only the revision of an idea is answered: no other file of a repository can be asked for.
     if (path.startsWith('/api/ideas/')) {

@@ -8,17 +8,27 @@ const PARTS = ['tier', 'effort'];
 export const LAST_GO = `SELECT tier, effort FROM gate WHERE type = 'go' AND decision = 'go' AND plan = ? AND revision = ?
   AND decided_at < ifnull(?, 9e999) ORDER BY decided_at DESC, id DESC LIMIT 1`;
 
-/** What the text of a plan asks: only the fields of its task count, which end at the first empty line, as jorch reads them. */
-export function levelInText(text) {
+/**
+ * The fields of the task of a plan, which end at the first empty line, as jorch reads them: `field(name)` is the value of one, or
+ * null. Null instead of `field` for a text without a task.
+ */
+export function taskFields(text) {
   const body = text.replaceAll('\r\n', '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
   const task = body.split(/^## /m).slice(1).map((section) => /^(.*)\n?([\s\S]*)$/.exec(section).slice(1))
-    .find(([title]) => title.trim() === 'Task')?.[1] ?? '';
+    .find(([title]) => title.trim() === 'Task')?.[1];
+  if (task === undefined) return null;
   // A field may go on over indented lines.
   const fields = task.trim().split(/\n\s*\n/, 1)[0].replace(/\n {2,}(?=\S)/g, ' ').split('\n');
-  return Object.fromEntries(PARTS.map((name) => {
-    const found = fields.map((line) => line.match(`^- ${name}:(?: (.*))?$`)).find(Boolean);
-    return [name, found?.[1]?.trim() || null];
-  }));
+  return (name) => {
+    const found = fields.map((line) => line.match(`^- ${name}:(?: ([^]*))?$`)).find(Boolean);
+    return found?.[1]?.trim() || null;
+  };
+}
+
+/** What the text of a plan asks: only the fields of its task count. */
+export function levelInText(text) {
+  const field = taskFields(text);
+  return Object.fromEntries(PARTS.map((name) => [name, field?.(name) ?? null]));
 }
 
 /**

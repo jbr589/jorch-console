@@ -1,17 +1,17 @@
 # Live views: what they show, and how they read the registry
 
-The console has three views on the registry of jorch, Sessions, Run and Plans, and one on the files of the trunks, Ideas. They only read. This
+The console has four views on the registry of jorch, Sessions, Run, Plans and Costs, and one on the files of the trunks, Ideas. They only read. This
 page is their specification, for who works on the console; to use it, read the [README](../README.md).
 
 The reader wants five answers without asking anybody: what waits for me, what is stuck and who must move, what runs, what comes next, and what a
 run gave.
-From schema 7, the registry keeps what each closed session has cost. The console does not show it yet: there is no cost view.
+From schema 7, the registry keeps what each closed session has cost: "Costs" shows it.
 
 ## Rules
 
 - The console never writes in the registry, never creates a file or a folder in it, and never runs the `jorch` command: outside a session,
   jorch takes its caller for the human. The one program that it runs is git, for the two reads of "Slots and queue", the three of
-  "Ideas" and those of "The acceptance", "Several repositories" and "The level asked for".
+  "Ideas", the one of "Costs" and those of "The acceptance", "Several repositories" and "The level asked for".
 - A read is one bounded transaction, ended at once. A read left open makes the writes of jorch fail: a command after 5 seconds, a hook
   after 25.
 - Every text of the registry is shown as text, never as HTML. No `innerHTML`, no request to a third party.
@@ -515,7 +515,7 @@ It never goes to the link, the button or the title of another session, never mak
 brought back. The next Tab goes on from there.
 
 On Plans, a link to a row of Plans or to a concept page has the same address in many entries: the focus never goes to that of another one, and when
-the entry has this link no longer, it goes nowhere else. Plans and Ideas have their own rules, as their sections say.
+the entry has this link no longer, it goes nowhere else. Plans, Ideas and Costs have their own rules, as their sections say.
 
 A live page is loaded when it is asked for. When it cannot be, because the server has stopped or the site was built again, the page that the reader is
 on stays, and says so where it is in view, with what to do. The concept pages are loaded in the same way: once the server has stopped, Concepts opens from a
@@ -531,7 +531,7 @@ address; on a live page that it has already shown, it says `Disconnected` althou
 
 ## What the server gives
 
-`npm start` runs `server/server.mjs`, on `127.0.0.1` only, port `PORT` or 4174. It serves the built site and four reads, two of them in "Ideas". It accepts `GET` only,
+`npm start` runs `server/server.mjs`, on `127.0.0.1` only, port `PORT` or 4174. It serves the built site and five reads, two of them in "Ideas" and one in "Costs". It accepts `GET` only,
 a `Host` that is `127.0.0.1` or `localhost` with its own port, and an `Origin` that is absent or its own; under `/api/`, it also wants a
 `Sec-Fetch-Site` that is absent, `same-origin` or `none`. All the rest is refused with 403 or 405. No answer may be shown in a frame, and none under
 `/api/` is kept: see the next section.
@@ -689,7 +689,7 @@ may not know that the site has changed, goes on as it did.
 The page puts the overview of the message before in the place of the one left out, **before** it looks at the name of the site: a page that is out of date takes no message, but still
 has to know the last overview, or it would show an older one once it is up to date again.
 
-**A run, and the ideas.** `GET /api/runs/<address>` and `GET /api/ideas` give, with 200, an `ETag` made from the body. A request with this value in `If-None-Match` gets 304
+**A run, the ideas and the costs.** `GET /api/runs/<address>`, `GET /api/ideas` and `GET /api/costs` give, with 200, an `ETag` made from the body. A request with this value in `If-None-Match` gets 304
 and no body when the answer would be the same. The read is done each time: a death, or what git says, changes no file of the registry. The page keeps the value of the answer that it
 shows, and sends it itself, since `no-store` leaves the browser nothing to compare with.
 
@@ -885,8 +885,8 @@ repositories under one orchestrator, 7, that which keeps the cost of a session, 
 can be installed before or after the console is changed, and be upgraded while the console runs. Each one only adds to the one before. Schema 3:
 the tables `request`, `note`, `note_plan`, `instruction` and `acknowledgement`, the column `session.noted`, and the type `instruction` of a gate.
 Schema 4: the column `session.key_file`. Schema 5: the table `handover`. Schema 6: the columns `repo.label`, `repo.root`, `gate.repo`,
-`gate.tier`, `gate.effort`, `session.tier` and `session.effort`. Schema 7: the column `session.cost`, what a closed session has cost, which stays
-on the server. Schema 8: the columns `gate.chrome` and `session.chrome`, whether Claude in Chrome is asked for, which stay on the server; the
+`gate.tier`, `gate.effort`, `session.tier` and `session.effort`. Schema 7: the column `session.cost`, what a closed session has cost, which only
+`GET /api/costs` gives, as "Costs" says. Schema 8: the columns `gate.chrome` and `session.chrome`, whether Claude in Chrome is asked for, which stay on the server; the
 question of a go that asks for it says so in its own words, which the page shows as those of any question. The observed states are the same in
 all seven.
 
@@ -1207,8 +1207,8 @@ this minute is over, also when nothing has changed in git.
 
 ### The page
 
-`/ideas` is a live page, "Ideas" in the bar, after "Plans". It asks for the ideas again at each message of the feed. The four views are whole in the
-bar at every width from 360 px: under 640 px, neither the brand nor the entries marked "soon", which lead nowhere, are drawn.
+`/ideas` is a live page, "Ideas" in the bar, after "Plans". It asks for the ideas again at each message of the feed. The five views are whole in the
+bar at every width from 360 px: under 640 px, the brand, which leads where the first one does, is not drawn.
 
 - **At the top**: how many ideas are open, in all the repositories, then, with a filter, how many it shows, then the filter, a panel with its label and a
   place to touch of 44 px, as wide as the page on a phone. The row of the second number is kept empty without a filter: the filter does not move at the
@@ -1280,6 +1280,89 @@ interface Idea {
 ```
 
 Left aside: labels, an order chosen by hand, the text laid out from its Markdown, the plan that takes an idea up, the ideas of a branch that is not the trunk.
+
+## Costs
+
+Where this section says something else than a section above, it wins.
+
+From schema 7, the registry keeps what each closed session has cost. This page shows it, at API prices: a session paid by an API key does cost
+that, one of a subscription does not. It decides nothing and changes nothing.
+
+### What the server gives
+
+`GET /api/costs` answers a `Costs` with an `ETag`, or 304 without a body to a request that has this value in `If-None-Match`, as "What is not
+sent again" says; 503 with `{ status }` when the read of the registry has another outcome than `ok`. It is refused, closed to another page,
+shown in no frame and kept by nobody as any read, as "What the server refuses, and what nobody keeps" says. No other answer has an amount.
+
+```ts
+interface Costs { kept: boolean; sessions: ClosedCost[] } // `kept` false: before schema 7, `sessions` is then empty
+interface ClosedCost {
+  address: string; name: string; type: string; repo: string | null; // `repo`: the short name of the repository
+  closedAt: number | null; // null: closed before the registry kept the time
+  minutes: number | null; reopened: boolean;
+  cost: { usd?: number | null; whole?: boolean; models?: Record<string, number>; read?: number; written?: number } | null;
+  estimate?: { minutes: number; usd: number } | string | null; // of a run; absent when its text cannot be read
+  page: boolean; // it has the page of a run
+}
+```
+
+The facts are those of `jorch cost --json`, as `factsOf` and `sum` of `src/cost.mjs` of jorch work them out, but of every closed session:
+
+- **Which.** Every closed session that has a conversation, the last closed first, orchestrators included. A run that was handed over is one
+  entry, at its last session, with the costs and the times of all its sessions.
+- **`cost`**: null while jorch has not read it, which its next closure or `jorch cost` does; `{}` when it cannot be known. `usd` null: jorch
+  has the tokens only. `whole` false: a part is missing. A text of the column that is no cost counts as `{}`.
+- **`minutes`**: from its start to its last report `done`, or to its closure without one. Null when it was reopened, or a time is missing.
+- **`page`**: a run that took its run over, which has a page. One that never did has none.
+
+The tables are read once, in one transaction, and grouped in memory: with 1,000 closed sessions and 50,000 events, the read takes less than
+100 ms.
+
+### The read of git
+
+The estimate of a run is that of the text that ran, `run.revision`, whatever the trunk says since: the line `- estimate:` of the fields of its
+task. It is given as `{ minutes, usd }`, or as the text itself when it is no such figure, which the page does not show; null without the line.
+
+`git cat-file --batch`, in the repository of the session, gets the revisions not read yet. It is made when the page asks, apart from the
+overview: nothing else waits for it. A revision is read once, and kept as long as the server runs. So is a revision that git does not have:
+it takes away its own estimate only, and is not asked for again. A call that fails is made again at the next request; after a call given up
+at 3 seconds, git is not called for this in that repository for one minute. git is never called where another repository stands. Each time,
+the amounts are there all the same, and the terminal of the server says once what could not be read.
+
+### The page
+
+`/costs` is a live page, "Costs" in the bar, after "Ideas". It asks for the costs again at each message of the feed, and keeps the last answer
+when the reader leaves it, so that Back from the page of a run finds the same place. It has two blocks, and no other.
+
+- **At the top**, once: "Amounts are at API prices: not your bill if you pay a subscription. A session counts once it is closed." Then, when
+  there are some among the sessions shown, how many have no known amount and are in no total; and, in All, how many have no known date and are
+  in the total but in no bar. A session is counted in this second number only when its amount is known.
+- **The filters**, on both blocks together: the period, 7 days, 14 days, the default, or All; the repository, when there are several; the
+  type; and words on the name or the address, by the rule of the filter of Ideas. "7 days" is today and the six days before, in the time zone
+  of the browser with the clock of the server. A session without a date of closure is in All only.
+- **The total**, with the number of sessions, then **one bar for each day** of the period, each with its amount written. A day without a
+  closed session has no bar and says "none"; one whose amounts are all unknown says "unknown". Once the first closure of all, whatever the
+  filters, is more than 31 days old, All has one bar for each week, from Monday; before that, one for each day from that closure. On a narrow
+  screen only the bars scroll sideways, inside their block, opened at the last one. The bars are not repeated as a table.
+- **The table**: session, closed, time, cost. Under the name, its type and its repository; under the time and the cost, "estimated" and the
+  figure, when there is one. A reopened session says "reopened" in the place of the estimate, and has no time. The name of a run leads to its
+  page. Each header sorts, both ways; the one in use has a sign, ▲ or ▼, and `aria-sort`. The default is the last closed first. An unknown value
+  is last both ways. Ten rows, then "Show all 41", which "Show the first 10" undoes.
+- **The address** holds the period, the repository, the type, the words, the sort and "Show all", the default ones left out:
+  `?period=7&repo=web&type=run&q=plum&sort=cost&order=asc&show=all`. It changes without a new entry in the history and without a move of the
+  page. A value that means nothing there is ignored.
+- **Amounts.** Unknown when `cost` is null or `{}`, or `usd` is null, whatever `whole` says. An amount that is not whole says "at least", and
+  so does each total or bar that holds one. An amount of the table has two decimals, a total or a bar has none from 10 $; they are added first
+  and rounded last. What a row does not know is a dash, read "unknown" by a screen reader.
+- **Without anything to show**, never 0 $: "Unknown: the costs have not been read." or "cannot be read now."; "No session with a conversation
+  is closed yet."; "No closed session matches the period and the filters."; and before schema 7, "This registry keeps no cost: jorch 0.2.0 or
+  later keeps what each closed session has cost."
+
+An update takes neither the focus, the text being typed nor the rows shown, and does not move the bars. When the row that has the focus leaves
+the first ten, the focus goes to "Show all".
+
+Left aside: the cost by model, by plan or by repository, the tokens, open sessions, an export, and an amount on another page. The picture of
+the README, `docs/sessions.png`, whose bar still marks Costs as "soon", is taken again for the release.
 
 ## Several repositories
 
