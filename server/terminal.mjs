@@ -1,14 +1,19 @@
-// The console in the terminal: the keys, the drawing, the window that Enter opens and the thread of the reads. It reads the
-// registry as the server does, and runs one command of jorch only, `jorch show`, on the key of the human.
+// The console in the terminal: the keys and the mouse, the drawing, the window that they open and the thread of the reads. It
+// reads the registry as the server does, and runs one command of jorch only, `jorch show`, on a key or a click of the human.
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync, writeSync } from 'node:fs';
 import { constants } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { MIN_COLS, MIN_ROWS, choose, entries, keysIn, move, render } from './screen.mjs';
+import { MIN_COLS, MIN_ROWS, changes, choose, entries, keysIn, mouseIn, move, render, scrolled } from './screen.mjs';
 
+// The clicks and the wheel of the mouse, in the SGR form. Never its movements.
+const MOUSE_ON = '\x1b[?1000h\x1b[?1006h';
+const MOUSE_OFF = '\x1b[?1006l\x1b[?1000l';
+// The time given to the last events of the mouse, sent before it was turned off, to come: a tablet is far.
+const LAST_EVENTS = 100;
 // The other screen of the terminal, without cursor nor wrap: what was there comes back as it was.
 const TAKE = '\x1b[?1049h\x1b[?25l\x1b[?7l';
-const GIVE = '\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l';
+const GIVE = `${MOUSE_OFF}\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l`;
 
 const { stdin, stdout } = process;
 if (!stdin.isTTY || !stdout.isTTY) {
@@ -23,12 +28,17 @@ let stale = true; // no message of the reads that run has come yet
 let started = 0; // when these reads have started
 let choice = { key: null, index: 0 };
 let top = 0;
+let scroll = { key: null, from: 0 }; // of the detail
 let notice = '';
+let mouse = true;
+let pointer = {}; // what the former events of the mouse have left
+let frame = null; // the last one drawn: a press is looked up in it
 let pending = ''; // the start of an escape sequence
-let drawn = '';
+let drawn = []; // what the rows of the screen hold
 let reads = null; // the thread whose messages count
 let thread = null; // the last one started
 let onScreen = false;
+let opening = false; // a window: what comes is dropped
 let child = null; // `jorch show`
 let stopped = null; // the signal to leave with, and what it was sent to, once the window has ended
 let leaving = false;
@@ -41,20 +51,26 @@ const shown = () => (stale
 function draw() {
   if (!onScreen || leaving) return;
   const { columns: cols, rows } = stdout;
-  const frame = render({ message: shown(), choice, top, notice, cols, rows, now: Date.now(), color });
-  ({ choice, top } = frame);
-  const rest = frame.lines.length < rows ? `\x1b[${frame.lines.length + 1};1H\x1b[J` : '';
-  // Each line at its place, and no new line: the screen cannot scroll.
-  const out = frame.lines.map((line, index) => `\x1b[${index + 1};1H${line}\x1b[K`).join('') + rest;
-  if (out !== drawn) stdout.write(drawn = out);
+  frame = render({ message: shown(), choice, top, scroll, notice, mouse, cols, rows, now: Date.now(), color });
+  ({ choice, top, scroll } = frame);
+  const next = changes(drawn, frame, cols, rows);
+  drawn = next.drawn;
+  if (next.out) stdout.write(next.out);
 }
 
 function take() {
   stdin.setRawMode(true);
   stdin.resume();
-  stdout.write(TAKE);
+  stdout.write(TAKE + (mouse ? MOUSE_ON : ''));
   onScreen = true;
-  drawn = '';
+  drawn = [];
+}
+
+// Before the terminal is given back while it goes on: the mouse is turned off, and what it has already sent is read, to be
+// dropped, so that neither the window nor the shell is given it.
+function endMouse() {
+  if (onScreen) stdout.write(MOUSE_OFF);
+  return pause(LAST_EVENTS);
 }
 
 // To the shell, or to the window: never fails, the terminal may be gone. At its end, Node puts back the settings that it has found
@@ -96,16 +112,25 @@ function signalAll(pids, signal) {
   }
 }
 
-async function leave(code, error) {
+// `asked`: by the human, who can wait a moment. Else the terminal is given back at once.
+async function leave(code, error, asked = false) {
   if (leaving) return;
   leaving = true;
-  give();
-  stdin.pause();
+  const last = asked && endMouse();
+  if (!asked) {
+    give();
+    stdin.pause();
+  }
   // A git that does not answer would outlive the console. The reads may start another one while the first are ended: their
   // thread is ended, then what it has started meanwhile.
   signalAll(descendants(process.pid), 'SIGKILL');
   if (thread) await within(thread.terminate(), 300);
   signalAll(descendants(process.pid), 'SIGKILL');
+  if (asked) {
+    await last;
+    stdin.pause();
+    give();
+  }
   if (error) {
     try {
       writeSync(2, `jorch console: ${error.stack ?? error}\n`);
@@ -196,13 +221,14 @@ function show(address) {
 }
 
 async function openWindow(address) {
-  // The keys are no longer read: else some of those of the window would be taken from it.
-  stdin.pause();
+  opening = true;
   pending = '';
   notice = `Opening the window of ${address}…`;
   draw();
-  await stopReads();
+  await Promise.all([endMouse(), stopReads()]);
   if (leaving) return; // a signal has come meanwhile
+  // The keys are no longer read, as late as can be: else some of those of the window would be taken from it.
+  stdin.pause();
   give();
   const refused = await show(address);
   child = null;
@@ -214,6 +240,7 @@ async function openWindow(address) {
   }
   if (leaving) return;
   notice = refused;
+  opening = false;
   take();
   startReads();
   draw();
@@ -222,15 +249,20 @@ async function openWindow(address) {
 // True once the console leaves or a window is being opened: the keys that follow are not for it.
 function press(key, list) {
   if (key === 'quit') {
-    leave(0);
+    leave(0, undefined, true);
     return true;
   }
-  if (key === 'up' || key === 'down') {
+  if (key === 'up' || key === 'down') step(list, key === 'up' ? -1 : 1, 'lists');
+  // Below this size, nothing is seen: nothing is opened, moved or switched.
+  if (stdout.columns < MIN_COLS || stdout.rows < MIN_ROWS) return false;
+  if (typeof key === 'object') return point(key, list);
+  if (key === 'scroll-up' || key === 'scroll-down') step(list, key === 'scroll-up' ? -1 : 1, 'detail');
+  if (key === 'mouse') {
     notice = '';
-    choice = move(list, choice, key === 'up' ? -1 : 1);
+    mouse = !mouse;
+    stdout.write(mouse ? MOUSE_ON : MOUSE_OFF);
   }
-  // Nothing is opened that cannot be seen to be chosen.
-  if (key !== 'enter' || stdout.columns < MIN_COLS || stdout.rows < MIN_ROWS) return false;
+  if (key !== 'enter') return false;
   const entry = list[choose(list, choice).index];
   if (!entry) return false;
   if (entry.open) {
@@ -241,6 +273,31 @@ function press(key, list) {
   return false;
 }
 
+// One line up or down, of the lists or of the detail.
+function step(list, by, on) {
+  notice = '';
+  if (on === 'lists') {
+    choice = move(list, choice, by);
+    return;
+  }
+  scroll = scrolled(scroll, choose(list, choice).key, by);
+}
+
+// An event of the mouse. One sent before the mouse was turned off does nothing.
+function point(event, list) {
+  if (!mouse) return false;
+  const { state, act } = mouseIn(pointer, event, { at: frame?.at ?? [], list, choice }, performance.now());
+  pointer = state;
+  if (!act) return false;
+  if (act.step) {
+    step(list, act.step, act.on);
+    return false;
+  }
+  if (act.choose) notice = '';
+  choice = act.open ?? act.choose;
+  return Boolean(act.open) && press('enter', list);
+}
+
 // A rejection that nothing catches comes here too.
 process.on('uncaughtException', (error) => leave(1, error));
 process.on('exit', give);
@@ -248,13 +305,16 @@ for (const signal of ['SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     const code = 128 + constants.signals[signal];
     if (!child) {
+      // What a former signal was sent to, and has not ended, would stay.
+      signalAll(stopped?.tree ?? [], 'SIGKILL');
       leave(code);
       return;
     }
     // Ctrl+C in the window, before it takes the keys, is for jorch alone.
     if (signal === 'SIGINT' || signal === 'SIGQUIT') return;
     // jorch, and what it runs in the terminal, end before the terminal is given back.
-    const tree = [...descendants(child.pid), child.pid];
+    // Those of a former signal are kept: once their parent has ended, they are found nowhere else.
+    const tree = [...new Set([...(stopped?.tree ?? []), ...descendants(child.pid), child.pid])];
     stopped = { code, tree };
     signalAll(tree, signal);
     setTimeout(() => signalAll(tree, 'SIGKILL'), 2000);
@@ -269,13 +329,15 @@ stdin.on('error', () => leave(1));
 stdin.on('end', () => leave(1));
 stdout.on('resize', () => {
   if (!onScreen) return;
-  drawn = '';
+  drawn = [];
   stdout.write('\x1b[2J');
   draw();
 });
 
-stdin.setEncoding('utf8');
+// A byte is a character: those of an event of the mouse in the old form are no UTF-8, and no key is beyond ASCII.
+stdin.setEncoding('latin1');
 stdin.on('data', (chunk) => {
+  if (leaving || opening) return;
   const read = keysIn(pending, chunk);
   pending = read.pending;
   const list = entries(shown()?.overview, Date.now());

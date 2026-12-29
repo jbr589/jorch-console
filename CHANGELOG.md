@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **The mouse in the terminal screen.** A click chooses a line, a click on the chosen one or two quick clicks open its window, and the wheel moves
+  the choice over the lists and scrolls a detail that is too high, as `d` and `u` do; a line says where there is more. `m` turns the mouse off to
+  select text, and a command of the detail is then copied as one line. What has not changed on the screen is no longer written again. A touch counts
+  only if the terminal application sends it as a click.
 - **A first screen in the terminal.** `npm run terminal` shows what waits for you, what is stuck, at work and at rest, and the queue, with the
   detail of the chosen line, and Enter opens the window of its session with `jorch show`, the one command of jorch that it runs. It needs no
   browser, no `npm ci` and no build. It follows the registry as the pages do, from 60 columns and 20 lines.

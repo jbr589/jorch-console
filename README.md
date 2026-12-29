@@ -8,8 +8,8 @@
 The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repositories. It shows
 in your browser what waits for you, what runs, what is stuck and what comes next. Its pages only read: you act in your terminal.
 
-It also has one screen for the terminal, `npm run terminal`: what waits for you, what works and the queue, and Enter opens the window of
-the chosen session.
+It also has one screen for the terminal, `npm run terminal`: what waits for you, what works and the queue, and Enter, or a second click,
+opens the window of the chosen session.
 
 ![The Sessions page of the console, dark: the bar with Concepts, Sessions, Plans, Ideas and Costs, the last one marked soon; five numbers, 1 for you, 0 stuck, 2 working, 1 at rest and 0 queued; a question that the session EXPORT asks you, with its two answers and the command that shows its window; and two sessions that work, the orchestrator JORCH and the run SEARCH](docs/sessions.png)
 
@@ -21,6 +21,12 @@ the chosen session.
   the queue, one line each; below, the detail of the chosen line, with a question and its answers, or the command to type. The arrows, or
   `j` and `k`, choose a line, Enter opens its window with `jorch show`, and `q` or Ctrl+C leaves. To come back from a window, detach from
   tmux with Ctrl+b then d. It needs a terminal of 60 columns and 20 lines.
+  - **With the mouse,** a click chooses a line, and a click on the chosen one, or two quick clicks, open its window. The wheel moves the
+    choice over the lists, and scrolls a detail that is too high; `d`, down, and `u`, up, scroll it from the keyboard. A touch counts only
+    if your terminal application sends it as a click.
+  - **To copy a command** of the detail, press `m`, which turns the mouse off, then select it as you do without the console: it is copied as
+    one line, even when it takes several rows, unless it is higher than the detail. `m` turns the mouse on again, and the line of the keys, at
+    the bottom, says which it is. While it is off, many terminals turn the wheel into arrows, which choose another line.
 - **Sessions** (`/sessions`): five numbers that stay in view, for you, stuck, working, at rest and queued; then what waits for you, with the
   answers of each question, what is stuck, what works, what is at rest and which slots are held, the share of your Claude quota used with the
   ceiling of the day, the queue with what each plan waits for, and what was closed. The share is shown with a jorch that keeps it in
@@ -62,7 +68,8 @@ you have written it in a text that the page shows.
 - **Node 24.15 or later** and **git**, as jorch. A machine that runs jorch has both. On Ubuntu 24.04 or Debian 12, and later,
   `sudo apt update && sudo apt install curl git` brings git, and `curl`, which the installer of [nvm](https://github.com/nvm-sh/nvm) uses;
   `nvm install 24` then installs Node.
-- A browser, for the web pages. The terminal screen needs none, nor `npm ci` nor a build: only Node, this folder and, for Enter, `jorch`.
+- A browser, for the web pages. The terminal screen needs none, nor `npm ci` nor a build: only Node, this folder and, to open a window,
+  `jorch`.
 
 ## Install and run
 
@@ -128,8 +135,8 @@ Update the console, [as above](#update-and-come-from-010), when it is the one be
 
 - **Another account of the machine can read the console while it runs.** It listens on this machine only, and asks for no password.
 - It never writes in the registry and creates no file beside it. The server never runs the `jorch` command. The terminal screen runs one,
-  `jorch show <address>`, when you press Enter and never otherwise: as when you type it yourself, `jorch` may then write in the registry
-  what was due.
+  `jorch show <address>`, when you press Enter or click to open a window, and never otherwise: as when you type it yourself, `jorch` may
+  then write in the registry what was due.
 - It **runs git** in your repositories: two reads for the plans that wait; from schema 6, three for each repository where work is open,
   or, when it is the only one, where a plan waits, to tell what it lacks; three for the ideas while the page Ideas is open, and, with
   several repositories, one more for each; for a run that you have accepted and that is not merged, where its worktree is and whether

@@ -1,7 +1,8 @@
 # Live views: what they show, and how they read the registry
 
 The console has four views on the registry of jorch, Sessions, Run, Plans and Costs, and one on the files of the trunks, Ideas. They only read.
-It also has [a screen in the terminal](#the-terminal-screen), which reads the same and runs one command of jorch, on a key of the human.
+It also has [a screen in the terminal](#the-terminal-screen), which reads the same and runs one command of jorch, on a key or a click of the
+human.
 This page is their specification, for who works on the console; to use it, read the [README](../README.md).
 
 The reader wants five answers without asking anybody: what waits for me, what is stuck and who must move, what runs, what comes next, and what a
@@ -12,8 +13,8 @@ From schema 7, the registry keeps what each closed session has cost: "Costs" sho
 
 - The console never writes in the registry and never creates a file or a folder in it. Outside a session, jorch takes its caller for the
   human: the server never runs the `jorch` command, and [the terminal screen](#the-terminal-screen) runs `jorch show` only, when the human
-  presses Enter. As any command of jorch, it may write in the registry. The one other program that the console runs is git, for the two reads
-  of "Slots and queue", the three of "Ideas", the one of "Costs" and those of "The acceptance", "Several repositories" and "The level asked
+  presses Enter or clicks to open a window. As any command of jorch, it may write in the registry. The one other program that the console
+  runs is git, for the two reads of "Slots and queue", the three of "Ideas", the one of "Costs" and those of "The acceptance", "Several repositories" and "The level asked
   for".
 - A read is one bounded transaction, ended at once. A read left open makes the writes of jorch fail: a command after 5 seconds, a hook
   after 25.
@@ -432,16 +433,19 @@ The sign of a line is that of its group (`group.*` of `app/concepts/marks.ts`), 
 the lines of its group; it is `?` when the group was never read, or is empty at a read that is not the present one.
 
 The time at the right is the `since` of an entry of FOR YOU, else the last sign of life of its session; a plan of the queue has none. The
-detail says what the human has to do, the commands first and whole, then the texts; it takes half of the height at most, and ends with a line
-that says so when there is more.
+detail says what the human has to do, the commands first, then the texts; it takes half of the height at most. When it is higher, it is
+scrolled, and its last line says whether there is more above, below or both, and how to see it. It goes back to its top when another entry is
+chosen, and stays where it is when the same one is read again. The rows of a command that is partly out of sight are left blank, unless it is
+higher than the detail, so that no part of it is taken for the whole.
 
-### Keys, windows and reads
+### Keys, mouse, windows and reads
 
-The arrows, `j` and `k` choose a line, `q` and Ctrl+C leave, and several keys received at once all count, up to an Enter that opens a window.
-The choice stays on its entry when the lists change; when that entry goes, on the line that takes its place.
+The arrows, `j` and `k` choose a line, `d`, down, and `u`, up, scroll the detail by one line, `m` turns the mouse off and on, `q` and Ctrl+C
+leave, and several keys received at once all count, up to what opens a window. The choice stays on its entry when the lists change; when that
+entry goes, on the line that takes its place.
 
-Enter runs `jorch show <address>`, without a shell, with the terminal on its input and output and its error stream kept. Before it, the
-registry is closed, the terminal is put back as it was, and the keys are no longer read; a git that a read waits for is ended. The screen comes
+Enter, or the mouse as below, runs `jorch show <address>`, without a shell, with the terminal on its input and output and its error stream
+kept. Before it, the registry is closed, the terminal is put back as it was, and the keys are no longer read; a git that a read waits for is ended. The screen comes
 back once `jorch` ends, which is when the human detaches from tmux, with Ctrl+b then d, or at once when the terminal is already inside the
 tmux of jorch, where `show` only changes the window. It is then read again, and nothing is shown as live until that read has come. When jorch
 refuses or is not found, a line says why, in its words when it gave some.
@@ -450,11 +454,36 @@ The registry is looked at every second, read when it has changed, and every 5 se
 statuses are those of the server, `busy` included, with their words; the lists last read are kept or dropped as the server does, and are
 titled "as last read". A read that does not answer for 20 seconds is said `Disconnected`.
 
+### The mouse
+
+The mouse is on at the start, and the line of the keys says which it is: `m mouse: on` or `m mouse: off`. The screen asks the terminal for the
+clicks and the wheel only, in the SGR form (`ESC [ ? 1000 h` and `ESC [ ? 1006 h`), never for the movements. No event of the mouse is read as a
+key, those of the old form included, which are dropped.
+
+- **A left click** on a line of the lists chooses it; on the line already chosen, it does what Enter does. It counts at the release, on the line of
+  the screen where it was pressed, if the entry drawn there at the press is still drawn there. A click elsewhere, with another button or with a
+  modifier key, does nothing.
+- **Two clicks** on the same line of the screen, less than half a second apart, open the entry that the first one chose, even when that choice has
+  moved the lines; if that entry has gone, they open nothing.
+- **The wheel** over the lists moves the choice by one line, as an arrow does; over the detail, it scrolls it by one line. Steps less than half a
+  second apart all act where the first one did, even when the detail has come under the pointer.
+
+A touch counts only if the terminal application sends it as a click.
+
+To copy a command, press `m`: the terminal then selects text as it does without the console. A command of the detail is drawn from the first column,
+in one go, and the terminal wraps it by itself, so that it is copied as one line even when it takes several rows. One that is higher than the detail
+is cut and indented as with the mouse, and a selection copies its rows apart. What has not changed on the screen is not written again, so that a
+read does not undo a selection in the detail. While the mouse is off, many terminals turn the wheel into arrows, which choose another line.
+
+Before a window opens, the mouse is turned off, and what comes for 100 ms at least is dropped, so that no event of the mouse reaches the window;
+`q` does the same before it leaves. However the screen ends, the mouse is given back.
+
 ### The terminal
 
-From 60 columns and 20 lines, the last column is left free and nothing overflows: a character of two columns counts as two, and an emoji that
-a terminal may show in parts counts as all of them. A line of the lists is cut with `…`, the lists scroll to keep the chosen line in sight, and
-the numbers, or the keys and the state, take two lines where one is not enough. Below that size, one line asks for a larger terminal.
+From 60 columns and 20 lines, the last column is left free, a command drawn with the mouse off excepted, and nothing overflows: a character
+of two columns counts as two, and an emoji that a terminal may show in parts counts as all of them. A line of the lists is cut with `…`, the lists scroll to keep the chosen line in sight, and
+the numbers, or the keys and the state, take two lines where one is not enough. Below that size, one line asks for a larger terminal, and the
+mouse, `m`, `d` and `u` do nothing.
 
 Control characters, escape sequences, marks of direction and characters of no width are replaced before a text of the registry is drawn. A state
 is a sign and a word; the colours are among the 16 of the terminal, and `NO_COLOR` takes them away. However the console ends, by a key,
@@ -463,7 +492,8 @@ says so on one line and exits with 1.
 
 Left aside: answering a question from the screen, the Claude quota, the instructions and the requests that wait for nobody, the closed
 sessions, the former orchestrators still open (`relieved`), the closure agreed ahead (`ahead`), the plans that are not in the queue with their
-notes (`plans`), ideas, costs, a filter, the mouse, and a command installed on the `PATH`.
+notes (`plans`), ideas, costs, a filter, a click that copies a command, clicks on the line of the keys, and a command installed on the
+`PATH`.
 
 ## Run
 

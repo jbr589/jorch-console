@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { duration, time } from '../app/live/time.ts';
 import { readOverview } from '../server/overview.mjs';
 import { openRegistry } from '../server/registry.mjs';
-import { choose, clean, cut, entries, keysIn, move, render, widthOf, wrap } from '../server/screen.mjs';
+import { changes, choose, clean, cut, entries, keysIn, mouseIn, move, render, scrolled, widthOf, wrap } from '../server/screen.mjs';
 import { makeFeed } from '../server/terminal-reads.mjs';
 import * as made from './support/registry.mjs';
 
@@ -18,6 +18,8 @@ const { T, addGate, addInstruction, addNotice, addQueued, addRequest, addSession
 const NOW = new Date(2030, 0, 2, 11, 27, 43).getTime();
 const ago = (minutes) => NOW - minutes * 60_000;
 const EMPTY = { waiting: [], announced: [], stuck: [], running: [], queue: [], slots: { total: 3, holders: [] } };
+// The last line of a detail that is too high, seen from its top.
+const MORE = '… more below: d or the wheel';
 const live = (overview, more) => ({ status: 'live', readAt: NOW, schema: null, received: NOW, overview: { ...EMPTY, ...overview }, ...more });
 const draw = (message, more) => render({ message, cols: 80, rows: 30, now: NOW, ...more });
 const text = (lines) => lines.map((line) => line.replace(/\x1b\[[\d;]*m/g, '').trimEnd());
@@ -77,7 +79,7 @@ test('screen: the drawing of the plan, at 80 columns', () => {
     'QUEUE', '  ≡  csv-import     waits for the plan export-csv', '  ≡  dark-theme     waits for a free slot', rule,
     '◆  S4  EXPORT  run of export-csv, G12, asked 11:23', 'Which separator should the export use?',
     '  1. A comma (Recommended)', '  2. A semicolon', rule,
-    '↑↓ choose   Enter open its window   q quit                ● live, read 11:27:43',
+    '↑↓ choose  Enter open its window  q quit  m mouse: on     ● live, read 11:27:43',
   ]);
 });
 
@@ -231,7 +233,7 @@ test('size: the answers of a question that is too high are cut where the detail 
   const lines = text(draw(live({ waiting: [gateOne('G1', 'S2', 'A', { options })] }), { cols: 60, rows: 20 }).lines);
   assert.ok(lines.includes('  1. answer 1'));
   assert.ok(!lines.includes('  12. answer 12'));
-  assert.ok(lines.includes('… more: a higher or wider terminal shows it all'));
+  assert.ok(lines.includes(MORE));
 });
 
 test('size: a sentence of the state that is too long ends with …', () => {
@@ -568,8 +570,8 @@ test('size: a command is whole and comes before the texts, and a detail too high
   // Every character of the command is there, with the two spaces between its quotes.
   assert.equal(lines.slice(start, after).map((line) => line.slice(2)).join(' ').replaceAll(/\/ /g, '/'), command);
   assert.ok(start < lines.findIndex((line) => line.startsWith('You: put it back')));
-  assert.ok(lines.includes('… more: a higher or wider terminal shows it all'));
-  assert.equal(lines.indexOf('… more: a higher or wider terminal shows it all'), lines.length - 4);
+  assert.ok(lines.includes(MORE));
+  assert.equal(lines.indexOf(MORE), lines.length - 4);
 });
 
 test('size: a command that does not fit is left out whole, and the detail takes half of the height at most', () => {
@@ -578,7 +580,7 @@ test('size: a command that does not fit is left out whole, and the detail takes 
     const lines = text(draw(live(overview), { rows, cols: 60 }).lines);
     const rules = lines.flatMap((line, index) => (line.startsWith('───') ? [index] : []));
     assert.ok(rules[2] - rules[1] - 1 <= rows / 2, `${rows}: ${rules}`);
-    assert.ok(lines.includes('… more: a higher or wider terminal shows it all'));
+    assert.ok(lines.includes(MORE));
     for (const line of lines.filter((one) => one.startsWith('  jorch'))) assert.match(line, /^ {2}jorch ack \d+$/);
   }
 });
@@ -589,13 +591,13 @@ test('size: a command of several lines that does not fit is not shown in part', 
   const lines = text(draw(live({ waiting: [wait] }), { cols: 60, rows: 20 }).lines);
   assert.ok(lines.includes('  jorch resume S1'));
   assert.ok(!lines.some((line) => line.includes('jorch start') || line.includes('xxxx')), lines.join('\n'));
-  assert.ok(lines.includes('… more: a higher or wider terminal shows it all'));
+  assert.ok(lines.includes(MORE));
 });
 
 test('size: the numbers, and the keys with the state of the read, take two lines rather than being cut', () => {
   const lines = text(draw(live(DRAWING), { cols: 60, rows: 20 }).lines);
   assert.deepEqual(lines.slice(0, 2), ['◆ 2 for you   !! 1 stuck   ▶ 2 working   ‖ 1 at rest', '≡ 2 queued']);
-  assert.deepEqual(lines.slice(-2), ['↑↓ choose   Enter open its window   q quit', '● live, read 11:27:43']);
+  assert.deepEqual(lines.slice(-2), ['↑↓ choose  Enter open its window  q quit  m mouse: on', '● live, read 11:27:43']);
 });
 
 test('size: below 60x20, one line asks for a larger terminal, and fits', () => {
@@ -664,6 +666,356 @@ test('colours: a state is a sign and a word, the 16 colours only, and none witho
   // The chosen line is inverted all the same, and the words are those of the coloured screen.
   assert.match(plain, /\x1b\[7m> /);
   assert.deepEqual(text(plain.split('\n')), text(coloured.split('\n')));
+});
+
+// --- The mouse, and the detail that is scrolled --------------------------------------------------------------------------
+
+const press = (y, button = 0) => ({ button, y, up: false });
+const release = (y, button = 0) => ({ button, y, up: true });
+const WHEEL_UP = 64;
+const WHEEL_DOWN = 65;
+// Lines 0 and 1 hold nothing, 2 a title, 3 and 4 entries, 5 an empty line, 6 nothing, 7 and 8 the detail.
+const AT = [
+  undefined, undefined, { on: 'lists' }, { on: 'lists', key: 'a' }, { on: 'lists', key: 'b' }, { on: 'lists' }, undefined,
+  { on: 'detail' }, { on: 'detail' },
+];
+// Events given one after the other, each `[event, time, what is drawn]`: what each one asks.
+const LISTED = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+function acts(events, chosen = 'a', list = LISTED) {
+  let state = {};
+  return events.map(([event, now = 0, at = AT]) => {
+    const answer = mouseIn(state, event, { at, list: typeof list === 'function' ? list(now) : list, choice: { key: chosen, index: 0 } }, now);
+    state = answer.state;
+    return answer.act || null;
+  });
+}
+const chosenAt = (key, list = LISTED) => ({ key, index: list.findIndex((entry) => entry.key === key) });
+const click = (y, time, at) => [[press(y), time, at], [release(y), time, at]];
+
+test('mouse: a click chooses a line, and on the chosen one does what Enter does, at the release', () => {
+  assert.deepEqual(acts(click(4, 0)), [null, { choose: chosenAt('b') }]);
+  assert.deepEqual(acts(click(3, 0)), [null, { open: chosenAt('a') }]);
+  // Titles, empty lines, the detail and what is around: nothing, nor outside the screen.
+  for (const y of [0, 1, 2, 5, 6, 7, 40, -1]) assert.deepEqual(acts(click(y, 0)), [null, null], String(y));
+  // Released on another line, or without a press.
+  assert.deepEqual(acts([[press(4)], [release(3)]]), [null, null]);
+  // Even when the lines have moved, and the same entry is there.
+  assert.deepEqual(acts([[press(4)], [release(3), 0, AT.with(3, AT[4])]]), [null, null]);
+  assert.deepEqual(acts([[release(4)]]), [null]);
+  assert.deepEqual(acts([[press(4)], [release(4)], [release(4), 9000]]), [null, { choose: chosenAt('b') }, null]);
+  // Another entry is drawn there at the release, or none any more.
+  const moved = AT.with(4, { on: 'lists', key: 'c' });
+  assert.deepEqual(acts([[press(4), 0, AT], [release(4), 0, moved]]), [null, null]);
+  assert.deepEqual(acts([[press(4), 0, AT], [release(4), 0, []]]), [null, null]);
+  // Nothing was there at the press: what has come since is not clicked.
+  assert.deepEqual(acts([[press(2), 0, AT], [release(2), 0, AT.with(2, { on: 'lists', key: 'c' })]]), [null, null]);
+});
+
+test('mouse: another button or a modifier key does nothing', () => {
+  for (const button of [1, 2, 4, 8, 16, 32]) {
+    assert.deepEqual(acts([[press(4, button)], [release(4, button)]]), [null, null], String(button));
+    // Nor does one that is pressed or released during a left click.
+    assert.deepEqual(acts([[press(4)], [release(4, button)], [release(4)]]), [null, null, null], String(button));
+    assert.deepEqual(acts([[press(4, button)], [release(4)]]), [null, null], String(button));
+  }
+});
+
+test('mouse: two clicks of one line in less than half a second open what the first one chose', () => {
+  // The first one has moved the lines: another entry is there, or nothing, and the second one still opens the first.
+  for (const there of [{ on: 'lists', key: 'c' }, { on: 'lists' }, { on: 'detail' }, undefined]) {
+    const moved = AT.with(4, there);
+    assert.deepEqual(acts([...click(4, 1000), ...click(4, 1499, moved)], 'b').slice(1), [{ open: chosenAt('b') }, null, { open: chosenAt('b') }]);
+    assert.deepEqual(acts([...click(4, 1000), ...click(4, 1499, moved)]).at(-1), { open: chosenAt('b') });
+  }
+  // From release to release.
+  assert.deepEqual(acts([[press(4), 0], [release(4), 1000], [press(4), 1001], [release(4), 1499]]).at(-1), { open: chosenAt('b') });
+  const moved = AT.with(4, { on: 'lists', key: 'c' });
+  assert.deepEqual(acts([...click(4, 1000), ...click(4, 1500, moved)]).at(-1), { choose: chosenAt('c') });
+  // On another line, it is a first click.
+  assert.deepEqual(acts([...click(4, 0), ...click(3, 100)], 'b').at(-1), { choose: chosenAt('a') });
+  // A third click is a first one again.
+  assert.deepEqual(acts([...click(4, 0), ...click(4, 100), ...click(4, 200, moved)]).at(-1), { choose: chosenAt('c') });
+  // A click that chose nothing is not the first of two.
+  assert.deepEqual(acts([...click(2, 0), ...click(2, 100, AT.with(2, { on: 'lists', key: 'c' }))]).at(-1), { choose: chosenAt('c') });
+});
+
+test('mouse: an entry that has left the list is neither chosen nor opened, nor another in its place', () => {
+  const gone = [{ key: 'a' }, { key: 'c' }];
+  // It has left since it was drawn.
+  assert.deepEqual(acts(click(4, 0), 'a', gone), [null, null]);
+  // It has left since the first click.
+  assert.deepEqual(acts([...click(4, 0), ...click(4, 100)], 'a', (now) => (now ? gone : LISTED)), [null, { choose: chosenAt('b') }, null, null]);
+  // Its place is that of the list of now.
+  assert.deepEqual(acts(click(4, 0), 'a', [{ key: 'z' }, { key: 'a' }, { key: 'b' }]).at(-1), { choose: { key: 'b', index: 2 } });
+});
+
+test('mouse: the wheel moves what is under it, and quick steps all act where the first one did', () => {
+  const step = (y, button, time, at) => [press(y, button), time, at];
+  for (const y of [2, 3, 4, 5]) assert.deepEqual(acts([step(y, WHEEL_DOWN, 0)]), [{ step: 1, on: 'lists' }], String(y));
+  assert.deepEqual(acts([step(3, WHEEL_UP, 0)]), [{ step: -1, on: 'lists' }]);
+  assert.deepEqual(acts([step(8, WHEEL_DOWN, 0)]), [{ step: 1, on: 'detail' }]);
+  for (const y of [0, 6, 40]) assert.deepEqual(acts([step(y, WHEEL_DOWN, 0)]), [null], String(y));
+  // Shift, Alt and Ctrl change nothing.
+  for (const modifier of [4, 8, 16, 28]) {
+    assert.deepEqual(acts([step(8, WHEEL_UP + modifier, 0)]), [{ step: -1, on: 'detail' }], String(modifier));
+  }
+  // Never released: an `m` does nothing. The wheel to a side, 66 and 67, neither.
+  assert.deepEqual(acts([[release(3, WHEEL_DOWN)], [press(3, 66)], [press(3, 67)]]), [null, null, null]);
+  // The detail has come under the pointer, or has left it: each step less than half a second after the former one stays.
+  const on = (place) => AT.map(() => place);
+  const lists = on({ on: 'lists' });
+  const under = on({ on: 'detail' });
+  assert.deepEqual(acts([step(3, WHEEL_DOWN, 1000, lists), step(3, WHEEL_DOWN, 1499, under), step(3, WHEEL_UP, 1998, under),
+    step(3, WHEEL_DOWN, 2498, under)]).map((act) => act.on), ['lists', 'lists', 'lists', 'detail']);
+  assert.deepEqual(acts([step(7, WHEEL_DOWN, 0, under), step(7, WHEEL_DOWN, 100, lists)]).map((act) => act.on), ['detail', 'detail']);
+  // Started on nothing, they do nothing.
+  assert.deepEqual(acts([step(6, WHEEL_DOWN, 0), step(3, WHEEL_DOWN, 499)]), [null, null]);
+});
+
+test('keys: m, d and u, and the events of the mouse in their place among the keys', () => {
+  assert.deepEqual(keysIn('', 'md\x1b[<0;12;4Mu\x1b[<0;12;4m\x1b[<65;300;70M'), {
+    keys: ['mouse', 'scroll-down', { button: 0, y: 3, up: false }, 'scroll-up', { button: 0, y: 3, up: true }, { button: 65, y: 69, up: false }],
+    pending: '',
+  });
+});
+
+test('keys: no event of the mouse is read as a key', () => {
+  // In both forms, cut anywhere. In the old one, a column can be the letter q, and a line a k.
+  for (const [event, read] of [
+    ['\x1b[<0;113;13M', [{ button: 0, y: 12, up: false }]], ['\x1b[<64;1;1m', [{ button: 64, y: 0, up: true }]],
+    ['\x1b[M qk', []], ['\x1b[Mjm\r', []], ['\x1b[M\x1b[q', []], ['\x1b[M \xc3\xa9', []],
+  ]) {
+    assert.deepEqual(keysIn('', `j${event}j`), { keys: ['down', ...read, 'down'], pending: '' }, JSON.stringify(event));
+    for (let at = 1; at < event.length; at += 1) {
+      const first = keysIn('', `j${event.slice(0, at)}`);
+      const second = keysIn(first.pending, `${event.slice(at)}k`);
+      assert.deepEqual([...first.keys, ...second.keys], ['down', ...read, 'up'], `${JSON.stringify(event)} cut at ${at}`);
+    }
+  }
+  assert.deepEqual(keysIn('', '\x1b[M q!\x1b[M#q!').keys, []);
+  // Outside the screen, or no event that is known.
+  assert.deepEqual(keysIn('', '\x1b[<0;9999;9999M').keys, [{ button: 0, y: 9998, up: false }]);
+  assert.deepEqual(keysIn('', '\x1b[<0;1M\x1b[<q').keys, []);
+});
+
+// An entry whose detail is far higher than the screen.
+const long = (more) => gateOne('G1', 'S2', 'A', { options: Array.from({ length: 60 }, (_, i) => ({ label: `answer ${i + 1}`, text: '' })), ...more });
+const detailLines = (frame) => text(frame.lines).filter((line, index) => frame.at[index]?.on === 'detail');
+
+test('screen: what each line holds', () => {
+  const overview = { waiting: [gateOne('G1', 'S2', 'A')], running: [session('S3', 'B')] };
+  const frame = draw(live(overview), { rows: 24 });
+  const lines = text(frame.lines);
+  const held = lines.map((line, index) => (frame.at[index] ? `${frame.at[index].on} ${frame.at[index].key ?? ''}`.trim() : null));
+  const rules = lines.flatMap((line, index) => (line.startsWith('───') ? [index] : []));
+  assert.equal(rules.length, 3);
+  assert.deepEqual(held.slice(0, rules[0] + 1), [null, null]);
+  assert.deepEqual(held.slice(rules[0] + 1, rules[1]), [
+    'lists', 'lists gate G1', 'lists', 'lists session S3', 'lists', 'lists',
+    ...Array(rules[1] - rules[0] - 7).fill('lists'),
+  ]);
+  assert.equal(held[rules[1]], null);
+  assert.deepEqual([...new Set(held.slice(rules[1] + 1, rules[2]))], ['detail']);
+  assert.deepEqual(held.slice(rules[2]), Array(lines.length - rules[2]).fill(null));
+  // Below 60x20, nothing.
+  assert.deepEqual(draw(live(overview), { cols: 59 }).at, []);
+  // When the lists have scrolled, each line holds the entry that it shows.
+  const many = { running: Array.from({ length: 30 }, (_, i) => session(`S${i + 10}`, 'B')) };
+  const scrolledDown = draw(live(many), { rows: 24, choice: { key: 'session S39', index: 29 } });
+  assert.ok(scrolledDown.top > 0);
+  const shownAt = text(scrolledDown.lines).flatMap((line, index) => (/^. ▶ {2}S\d+ /.test(line)
+    ? [[line.match(/S\d+/)[0], scrolledDown.at[index]?.key]] : []));
+  assert.ok(shownAt.length > 3);
+  for (const [address, key] of shownAt) assert.equal(key, `session ${address}`);
+});
+
+test('screen: a detail that is too high says where there is more, and its last line can be reached', () => {
+  for (const [cols, rows] of [[60, 20], [80, 24], [140, 50]]) {
+    const message = live({ waiting: [long()] });
+    const see = (scroll, more) => render({ message, scroll, cols, rows, now: NOW, ...more });
+    let frame = see();
+    const key = 'gate G1';
+    assert.deepEqual([frame.scroll.key, frame.scroll.from], [key, 0]);
+    assert.equal(detailLines(frame).at(-1), MORE);
+    // One line at a time.
+    const second = see({ key, from: 1 });
+    assert.deepEqual(detailLines(second).slice(0, -2), detailLines(frame).slice(1, -1));
+    assert.equal(detailLines(second).at(-1), '… more above and below: d, u or the wheel');
+    assert.equal(detailLines(see({ key, from: 1 }, { mouse: false })).at(-1), '… more above and below: d, u');
+    assert.equal(detailLines(see(undefined, { mouse: false })).at(-1), '… more below: d');
+    for (let steps = 0; steps < 100; steps += 1) frame = see({ key, from: frame.scroll.from + 1 });
+    assert.equal(detailLines(frame).at(-2), '  60. answer 60', `${cols}x${rows}`);
+    assert.equal(detailLines(frame).at(-1), '… more above: u or the wheel');
+    assert.equal(detailLines(see(frame.scroll, { mouse: false })).at(-1), '… more above: u');
+    // Past the ends, it stays at them: one step back counts at once.
+    assert.equal(see({ key, from: 1000 }).scroll.from, frame.scroll.from);
+    assert.equal(see({ key, from: -3 }).scroll.from, 0);
+  }
+});
+
+test('screen: the detail goes back to its top with another entry, and stays where it is with the same one', () => {
+  const overview = { waiting: [long(), long({ gate: 'G2' })] };
+  const scroll = { key: 'gate G1', from: 5 };
+  const place = (more) => {
+    const { key, from } = draw(live(overview), { scroll, ...more }).scroll;
+    return { key, from };
+  };
+  assert.deepEqual(place(), scroll);
+  // The same one, read again, with a line more in the lists.
+  assert.equal(draw(live({ ...overview, running: [session('S3', 'B')] }), { scroll }).scroll.from, 5);
+  const other = draw(live(overview), { scroll, choice: { key: 'gate G2', index: 1 } });
+  assert.deepEqual([other.scroll.key, other.scroll.from], ['gate G2', 0]);
+  assert.match(detailLines(other)[0], /G2/);
+  // Nothing to show yet: the place is kept for it.
+  assert.deepEqual(draw({ status: 'connecting', readAt: null, overview: null, received: NOW }, { scroll }).scroll, scroll);
+  // Too small to show it: kept too.
+  assert.deepEqual(draw(live(overview), { scroll, cols: 50 }).scroll, scroll);
+});
+
+test('screen: several steps between two drawings count as given, and stop at both ends', () => {
+  const after = (scroll, steps, key = 'a') => steps.reduce((held, by) => scrolled(held, key, by), scroll).from;
+  const held = { key: 'a', from: 0, last: 3 };
+  assert.equal(after(held, [-1, -1, 1, 1]), 2);
+  assert.equal(after(held, [1, 1, 1, 1, 1, -1]), 2);
+  // Those of another entry start from its top, whatever its end.
+  assert.equal(after(held, [1], 'b'), 1);
+  assert.equal(after({ key: 'a', from: 3, last: 3 }, [1, 1, 1, 1, 1], 'b'), 5);
+  const frame = draw(live({ waiting: [long()] }), { rows: 24 });
+  assert.equal(after(frame.scroll, Array(100).fill(1), 'gate G1'), frame.scroll.last);
+  assert.equal(draw(live({ waiting: [long()] }), { rows: 24, scroll: { key: 'gate G1', from: frame.scroll.last } }).scroll.from, frame.scroll.last);
+});
+
+test('screen: a command partly out of sight is left blank, unless it is higher than the detail', () => {
+  // Three rows at 60 columns, between a lead and texts.
+  const command = `jorch start /made/up/${'orchard/'.repeat(17)}end --replace`;
+  const wait = { kind: 'repository', name: 'web', problem: 'x '.repeat(600), act: 'put it back', command, since: null };
+  const message = live({ waiting: [wait] });
+  for (const mouse of [true, false]) {
+    const see = (from) => render({ message, scroll: { key: 'repository web', from }, cols: 60, rows: 20, now: NOW, mouse });
+    const all = detailLines(see(0));
+    const start = all.findIndex((line) => line.includes('jorch start'));
+    const count = all.findIndex((line) => line.startsWith('You: put it back')) - start;
+    assert.ok(start > 0 && count >= 2, `${start} ${count}`);
+    // One of its rows above the detail: the others are blank, and nothing is written in one go.
+    const above = see(start + 1);
+    assert.deepEqual(detailLines(above).slice(0, count - 1), Array(count - 1).fill(''), String(mouse));
+    assert.deepEqual(above.wraps, []);
+    assert.ok(detailLines(above)[count - 1].startsWith('You: put it back'));
+    // Whole in sight: at the first line of the detail.
+    assert.ok(detailLines(see(start))[0].includes('jorch start'));
+  }
+  // One of its rows below the detail.
+  const low = { kind: 'orchestrator', former: 'S1', resume: null, keyed: null, command: `jorch start /${'y/'.repeat(120)}` };
+  const high = draw(live({ waiting: [{ ...low, command: `jorch start /${'y/'.repeat(230)}` }] }), { cols: 60, rows: 20 });
+  // Higher than the detail: shown, and scrolled.
+  assert.ok(detailLines(high).some((line) => line.includes('y/y/')));
+});
+
+// What an xterm shows of `out`: after a character of the last column, its cursor stays there, and clearing to the end of the
+// line takes that character away. `soft` is a row that the terminal has wrapped by itself, so that a copy joins it.
+function xterm(out, cols, grid = [], soft = []) {
+  let [row, column, pending, wraps] = [0, 0, false, false];
+  const at = (index) => (grid[index] ??= Array(cols).fill(' '));
+  for (const [token, argument, end] of out.matchAll(/\x1b\[([?\d;]*)([A-Za-z])|[^\x1b]/gu)) {
+    if (end === 'H') [row, column, pending] = [Number(argument.split(';')[0]) - 1, 0, false];
+    else if (end === 'K') {
+      at(row).fill(' ', column);
+      soft[row] = false;
+      pending = false;
+    } else if (argument === '?7') wraps = end === 'h';
+    else if (end) continue;
+    else {
+      const size = widthOf(token);
+      if (wraps && (pending || column + size > cols)) {
+        // A cell left empty before a wide character is no space of the text.
+        if (!pending) at(row).fill('', column);
+        [row, column, pending] = [row + 1, 0, false];
+        soft[row] = true;
+      }
+      at(row).splice(column, size, token, ...Array(size - 1).fill(''));
+      column += size;
+      if (column >= cols) [column, pending] = [cols - 1, true];
+    }
+  }
+  // The logical lines, as a selection copies them.
+  const lines = [];
+  grid.forEach((cells, index) => {
+    if (soft[index]) lines[lines.length - 1] += cells.join('');
+    else lines.push(cells.join(''));
+  });
+  return lines.map((line) => line.trimEnd());
+}
+const repository = (command) => live({ waiting: [{ kind: 'repository', name: 'web', problem: 'p', act: 'a', command, since: null }] });
+
+test('mouse off: a command is written in one go from the first column, and a copy gives it whole', () => {
+  const sized = (length) => `jorch start /made/up/${'x'.repeat(length - 'jorch start /made/up/ end'.length)} end`;
+  const commands = [
+    ['jorch repo add /made/up/web', 1], [sized(79), 1], [sized(80), 1], [sized(81), 2], [sized(160), 2], [sized(161), 3],
+    // A character of two columns that does not fit in the last one goes to the next row.
+    [`jorch ${'a'.repeat(73)}漢${'b'.repeat(78)}c`, 3],
+  ];
+  for (const [command, count] of commands) {
+    const frame = draw(repository(command), { rows: 30, mouse: false });
+    assert.deepEqual(frame.wraps.map((one) => [one.count, one.text]), [[count, command]], `${command.length}`);
+    const [{ at }] = frame.wraps;
+    assert.equal(frame.at[at].on, 'detail');
+    const shown = xterm(changes([], frame, 80, 30).out, 80);
+    assert.ok(shown.includes(command), `${command.length} in:\n${shown.join('\n')}`);
+    // The line that follows is the one that the screen has there.
+    assert.equal(shown[shown.indexOf(command) + 1], 'You: a.');
+  }
+  // With the mouse, it keeps its indent, and is cut by the console.
+  const frame = draw(repository(sized(100)), { rows: 30 });
+  assert.deepEqual(frame.wraps, []);
+  assert.ok(text(frame.lines).some((line) => line.startsWith('  jorch start')));
+});
+
+test('mouse off: a command higher than the detail stays cut, and only as high a detail as shows it whole writes it', () => {
+  // At 60x20, the detail has 10 lines at most, 9 with the line that says that there is more.
+  const sized = (rows) => `jorch ${'z'.repeat(rows * 60 - 6)}`;
+  const see = (rows) => render({ message: repository(sized(rows)), cols: 60, rows: 20, now: NOW, mouse: false, scroll: { key: 'repository web', from: 2 } });
+  assert.deepEqual(see(9).wraps.map((one) => one.count), [9]);
+  const higher = see(10);
+  assert.deepEqual(higher.wraps, []);
+  assert.ok(detailLines(higher).some((line) => line.startsWith('  zzz')));
+  for (const rows of [9, 10]) for (const line of text(see(rows).lines)) assert.ok(widthOf(line) <= 60);
+});
+
+test('screen: what has not changed is not written again, and a command is cleared before it is written', () => {
+  const command = `jorch start /made/up/${'x'.repeat(120)}`;
+  const state = (more, choice) => draw(repository(command), { rows: 30, mouse: false, choice, ...more });
+  const first = changes([], state(), 80, 30);
+  const at0 = state().wraps[0].at;
+  assert.equal(first.out.split(command).length, 2);
+  assert.equal(changes(first.drawn, state(), 80, 30).out, '');
+  // The time of the read goes on: its line alone is written.
+  const later = changes(first.drawn, state({ message: { ...repository(command), readAt: NOW + 1000 } }), 80, 30);
+  assert.match(later.out, /^\x1b\[30;1H[^\x1b]*↑↓|^\x1b\[30;1H/);
+  assert.ok(later.out.includes('11:27:44') && !later.out.includes('jorch start'));
+  // A screen of fewer lines leaves nothing of the former one, and one of a terminal that says no size is written.
+  const small = changes(first.drawn, { lines: ['Needs'], wraps: [] }, 80, 30);
+  assert.ok(small.out.startsWith('\x1b[1;1HNeeds\x1b[K') && small.out.includes(`\x1b[${at0 + 1};1H\x1b[K`));
+  assert.equal(changes([], { lines: ['Needs'], wraps: [] }, 0, 0).out, '\x1b[1;1HNeeds\x1b[K');
+  // Another command in the same place, then the same one a line lower: written again, its rows cleared first and not after.
+  const frame = state();
+  const [{ at }] = frame.wraps;
+  const clear = (row) => `\x1b[${row + 1};1H\x1b[K`;
+  assert.ok(first.out.includes(`${clear(at)}${clear(at + 1)}\x1b[${at + 1};1H\x1b[?7h${command}\x1b[?7l`));
+  assert.ok(changes(first.drawn, draw(repository(`${command}y`), { rows: 30, mouse: false }), 80, 30).out.includes(`${command}y`));
+  const lower = draw(repository(command), { rows: 30, mouse: false, notice: 'A notice.' });
+  assert.notEqual(lower.wraps[0].at, at);
+  assert.ok(changes(first.drawn, lower, 80, 30).out.includes(command));
+  // A wider terminal wraps it elsewhere.
+  assert.ok(changes(first.drawn, state(), 81, 30).out.includes(command));
+});
+
+test('screen: the line of the keys says whether the mouse is on, from 60x20', () => {
+  for (const [cols, rows] of [[60, 20], [80, 24], [140, 50]]) {
+    for (const [mouse, said] of [[true, 'm mouse: on'], [false, 'm mouse: off']]) {
+      const lines = text(draw(live(DRAWING), { cols, rows, mouse }).lines);
+      assert.ok(lines.some((line) => line.includes(`q quit  ${said}`)), `${cols}x${rows}`);
+    }
+  }
 });
 
 // --- The state of the reads ----------------------------------------------------------------------------------------------
@@ -835,6 +1187,7 @@ function screens(out) {
       row = Number(argument.split(';')[0]) - 1;
       lines[row] = '';
     } else if (end === 'J' && argument === '') lines.length = row;
+    else if (end === 'J' && argument === '2') lines.length = 0;
     else if (argument === '?1049' && end === 'h') [other, row] = [[], 0];
     else if (argument === '?1049' && end === 'l') [other, row] = [null, shell.length];
   }
@@ -911,6 +1264,7 @@ esac
       assert.equal(screen().other, null, 'the former screen is back');
       assert.ok(out.lastIndexOf('\x1b[?25h') > out.lastIndexOf('\x1b[?25l'), 'the cursor is back');
       assert.ok(out.lastIndexOf('\x1b[?7h') > out.lastIndexOf('\x1b[?7l'));
+      for (const mode of ['1000', '1006']) assert.ok(out.lastIndexOf(`\x1b[?${mode}l`) > out.lastIndexOf(`\x1b[?${mode}h`), `mouse ${mode}`);
       assert.equal(contents('after'), contents('before'), 'the settings of the terminal are back');
       assert.ok(screen().shell.includes(`status=${status}`), screen().shell.join('\n'));
     },
@@ -945,6 +1299,9 @@ test('terminal: the screen of the registry, the keys, a resize, a change of the 
   await until(() => pty.screen().other?.length === 30 && pty.shown().includes(QUESTION), 'the screen at 100x30');
   // Cleared at once, since a terminal may have moved its lines: nothing else clears the screen.
   assert.ok(pty.out().includes('\x1b[2J'), 'drawn again on the resize');
+  // All of it is written again, the lines that are as before included.
+  assert.equal(spawnSync('stty', ['-F', device, 'rows', '31']).status, 0);
+  await until(() => pty.screen().other?.length === 31 && pty.shown().includes('1 for you') && pty.shown().includes('FOR YOU'), () => `at 100x31:\n${pty.shown()}`);
 
   registry.exec("UPDATE gate SET question = 'Which ladder?'");
   await pty.see('Which ladder?');
@@ -1223,5 +1580,291 @@ test('terminal: while git never answers, the arrows move the choice and q leaves
     await pty.gone(0);
     await until(() => git.gits().every((pid) => !running(pid)), 'no git left behind', 5000);
     git.answer();
+  }
+});
+
+// --- The mouse in the pseudo-terminal ------------------------------------------------------------------------------------
+
+const MOUSE_ON = '\x1b[?1000h\x1b[?1006h';
+const MOUSE_OFF = '\x1b[?1006l\x1b[?1000l';
+const sgr = (line, button = 0, column = 5) => `\x1b[<${button};${column};${line}M${button >= 64 ? '' : `\x1b[<${button};${column};${line}m`}`;
+const times = (out, what) => out.split(what).length - 1;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The line of the terminal, from 1, that holds `pattern`.
+const lineOf = (pty, pattern) => {
+  const index = pty.screen().other?.findIndex((line) => pattern.test(line.replace(/\x1b\[[\d;]*m/g, ''))) ?? -1;
+  assert.ok(index >= 0, `${pattern} in:\n${pty.shown()}`);
+  return index + 1;
+};
+const QUESTION_LINE = /^> .{3}S2 |^ {2}.{3}S2 /;
+const MAIN_LINE = /S1 +MAIN/;
+const chosenIs = (pty, address) => until(() => pty.chosen()?.includes(` ${address} `), () => `${address} chosen in:\n${pty.shown()}`, 5000);
+
+test('terminal: a click chooses a line, a second one opens it, and what follows reaches neither the window nor the lists', async (t) => {
+  const pty = terminal(t, asked(t));
+  await pty.see(QUESTION);
+  assert.equal(times(pty.out(), MOUSE_ON), 1, 'the mouse is on at the start');
+  assert.doesNotMatch(pty.out(), /\x1b\[\?100[23]h/, 'no movement is asked for');
+  pty.type(sgr(lineOf(pty, MAIN_LINE)));
+  await chosenIs(pty, 'S1');
+  await wait(600);
+  pty.type(sgr(lineOf(pty, QUESTION_LINE)));
+  await chosenIs(pty, 'S2');
+  await wait(600);
+  const before = pty.out().length;
+  // A click on the chosen line, with more in the same chunk.
+  pty.type(`${sgr(lineOf(pty, QUESTION_LINE))}j${sgr(lineOf(pty, MAIN_LINE))}`);
+  await until(() => pty.out().slice(before).includes(MOUSE_OFF), 'the mouse off');
+  // What is on its way when the mouse is turned off.
+  pty.type(`jj\r${sgr(4, 65)}${sgr(lineOf(pty, MAIN_LINE))}`);
+  await pty.see('WINDOW of S2');
+  const opened = pty.out();
+  assert.ok(opened.lastIndexOf(MOUSE_OFF) > opened.lastIndexOf(MOUSE_ON) && opened.lastIndexOf(MOUSE_OFF) < opened.lastIndexOf('WINDOW of S2'));
+  pty.type('only this\r');
+  await until(() => pty.contents('typed'), 'the line typed in the window');
+  assert.equal(pty.contents('typed'), 'only this\n');
+  await pty.see('● live');
+  await chosenIs(pty, 'S2');
+  assert.equal(times(pty.out(), MOUSE_ON), 2, 'on again after the window');
+  assert.equal(pty.contents('args'), 'show S2\n');
+  // An event of the old form, whose bytes are no UTF-8, takes nothing of the key that follows it.
+  await wait(200);
+  pty.type(Buffer.from([0x1b, 0x5b, 0x4d, 0x20, 0xc3, 0xa9]));
+  pty.type('j');
+  await chosenIs(pty, 'S1');
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: two quick clicks open the entry of the first one; a press counts for the line as it was drawn', async (t) => {
+  const registry = asked(t);
+  const pty = terminal(t, registry);
+  await pty.see(QUESTION);
+  const line = lineOf(pty, MAIN_LINE);
+  // The lines move between the press and the release: nothing is chosen.
+  pty.type(`\x1b[<0;5;${line}M`);
+  await wait(100);
+  registry.exec("UPDATE gate SET question = 'Which ladder?'");
+  addGate(registry, 'S1', { asks: 1, question: 'Which spade?' });
+  await pty.see('Which spade?');
+  pty.type(`\x1b[<0;5;${line}m`);
+  await wait(200);
+  await chosenIs(pty, 'S2');
+  await wait(600);
+  pty.mode('refuse');
+  const question = lineOf(pty, /S1 .*Which spade/);
+  pty.type(sgr(question));
+  await chosenIs(pty, 'S1');
+  pty.type(sgr(question, 0, 60));
+  await pty.see('jorch: S1 has no window any more');
+  assert.equal(pty.contents('args'), 'show S1\n');
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: a press is for the line as it is drawn, not as the keys before it in the same chunk will draw it', async (t) => {
+  const registry = asked(t);
+  for (let i = 10; i < 40; i += 1) addSession(registry, `S${i}`);
+  const pty = terminal(t, registry);
+  await pty.see(QUESTION);
+  const line = lineOf(pty, /S10 +RUN-S10/);
+  // These take the choice far enough down for the lists to scroll.
+  pty.type(`${'j'.repeat(25)}${sgr(line)}`);
+  await chosenIs(pty, 'S10');
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: the wheel, d and u move and scroll, and take away what the last key had to say', async (t) => {
+  const registry = makeRegistry(t, { timeout: 2000 });
+  made.gateAsked(registry);
+  const options = JSON.stringify(Array.from({ length: 30 }, (_, i) => [`answer ${i + 1}`, null, '']));
+  registry.exec(`UPDATE gate SET options = '${options}'`);
+  const pty = terminal(t, registry);
+  await pty.see('1. answer 1');
+  const detail = () => lineOf(pty, /^Which graft/);
+  pty.type(sgr(detail(), 65));
+  await pty.see('more above and below');
+  assert.ok(!pty.shown().includes('run of pruning'), 'one line down');
+  pty.type(sgr(6, 64));
+  await wait(600);
+  pty.type('u');
+  await pty.see('run of pruning');
+  pty.type('dd');
+  await until(() => !pty.shown().includes('Which graft for the old trees?\n'), 'two lines down');
+  pty.type('uu');
+  await pty.see('run of pruning');
+  pty.type('d');
+  await pty.see('more above and below');
+  // Read again: it stays where it is.
+  registry.exec("UPDATE session SET name = 'HEAD' WHERE address = 'S1'");
+  await pty.see('HEAD');
+  assert.ok(pty.shown().includes('more above and below'));
+  // Over the lists, one step is one line, and the detail of the next one is at its top.
+  await wait(600);
+  pty.type(sgr(lineOf(pty, /^FOR YOU/), 65));
+  await chosenIs(pty, 'S1');
+  pty.type(sgr(lineOf(pty, /^FOR YOU/), 64));
+  await chosenIs(pty, 'S2');
+  assert.ok(pty.shown().includes('run of pruning'));
+  // Each of them takes away what a refusal has said.
+  pty.mode('refuse');
+  for (const event of ['d', 'u', () => sgr(detail(), 65), () => sgr(lineOf(pty, /^FOR YOU/), 64), () => sgr(lineOf(pty, /S1 +HEAD/)), 'm']) {
+    await wait(600);
+    pty.type('\r');
+    await pty.see('has no window any more');
+    await pty.see('● live');
+    pty.type(typeof event === 'function' ? event() : event);
+    await until(() => !pty.shown().includes('has no window any more'), () => `the notice after ${JSON.stringify(String(event))}:\n${pty.shown()}`, 4000);
+    pty.type('k');
+    await chosenIs(pty, 'S2');
+  }
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: m turns the mouse off and on, and the state is kept when a window is left', async (t) => {
+  const pty = terminal(t, asked(t));
+  await pty.see(QUESTION);
+  await pty.see('m mouse: on');
+  pty.type('m');
+  await pty.see('m mouse: off');
+  assert.ok(pty.out().lastIndexOf(MOUSE_OFF) > pty.out().lastIndexOf(MOUSE_ON));
+  // An event sent before the terminal has heard it does nothing.
+  pty.type(`${sgr(lineOf(pty, MAIN_LINE))}${sgr(4, 65)}`);
+  await wait(300);
+  await chosenIs(pty, 'S2');
+  pty.mode('refuse');
+  pty.type('\r');
+  await pty.see('has no window any more');
+  await pty.see('● live');
+  await pty.see('m mouse: off');
+  assert.equal(times(pty.out(), MOUSE_ON), 1, 'still off after the window');
+  pty.type('m');
+  await pty.see('m mouse: on');
+  assert.equal(times(pty.out(), MOUSE_ON), 2);
+  pty.type('q');
+  await pty.gone(0);
+});
+
+// The question of S2 with far more answers than the screen holds, and one of S1 alike.
+function longAsked(t) {
+  const registry = asked(t);
+  const options = JSON.stringify(Array.from({ length: 30 }, (_, i) => [`answer ${i + 1}`, null, '']));
+  registry.exec(`UPDATE gate SET options = '${options}'`);
+  return { registry, options };
+}
+
+test('terminal: the detail of an entry chosen in the same keys as a d is scrolled from its top', async (t) => {
+  const { registry, options } = longAsked(t);
+  addGate(registry, 'S1', { asks: 1, question: 'Which spade?', options });
+  const pty = terminal(t, registry);
+  await pty.see('1. answer 1');
+  pty.type('ddddd');
+  await until(() => !pty.shown().includes('Which graft for the old trees?\n'), 'scrolled');
+  pty.type('jd');
+  await chosenIs(pty, 'S1');
+  // One line down from the top of its own detail: its head is gone, its question is not.
+  await until(() => pty.shown().includes('Which spade?\n') && !pty.shown().includes('G2, asked'), () => `one line down:\n${pty.shown()}`);
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: below 60x20, the mouse, m, d and u do nothing', async (t) => {
+  const pty = terminal(t, longAsked(t).registry);
+  await pty.see(QUESTION);
+  const line = lineOf(pty, MAIN_LINE);
+  const device = pty.contents('tty').trim();
+  assert.equal(spawnSync('stty', ['-F', device, 'cols', '50']).status, 0);
+  await pty.see('Needs a terminal of 60x20');
+  const before = pty.out().length;
+  pty.type(`mud${sgr(line)}${sgr(line, 65)}d`);
+  await wait(300);
+  assert.doesNotMatch(pty.out().slice(before), /\x1b\[\?100\d/);
+  assert.equal(spawnSync('stty', ['-F', device, 'cols', '80']).status, 0);
+  await pty.see('m mouse: on');
+  await chosenIs(pty, 'S2');
+  assert.ok(pty.shown().includes('run of pruning'), 'the detail has not moved');
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: the mouse is given back by q and by a signal, on or off; q drops what is on its way', async (t) => {
+  for (const off of [false, true]) {
+    for (const [end, status] of [['q', 0], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+      const pty = terminal(t, asked(t));
+      await pty.see(QUESTION);
+      if (off) {
+        pty.type('m');
+        await pty.see('m mouse: off');
+      }
+      const before = times(pty.out(), MOUSE_OFF);
+      if (end === 'q') {
+        pty.type('q');
+        await until(() => times(pty.out(), MOUSE_OFF) > before, 'the mouse off');
+        pty.type(`${sgr(4)}xyz\r`);
+      } else process.kill(pty.pid(), end);
+      await pty.gone(status);
+      // q turns it off, waits, then gives the terminal back; a signal gives it back at once.
+      assert.equal(times(pty.out(), MOUSE_OFF) - before, end === 'q' ? 2 : 1, `${end}, off: ${off}`);
+      assert.doesNotMatch(pty.out(), /\[<0;|xyz/, 'nothing is echoed');
+      assert.equal(pty.contents('args'), '', 'and nothing is opened');
+    }
+  }
+});
+
+test('terminal: the mouse is given back on an error, on or off', async (t) => {
+  for (const off of [false, true]) {
+    const dir = temporary(t);
+    const hook = join(dir, 'hook.mjs');
+    writeFileSync(hook, `import { isMainThread } from 'node:worker_threads';
+if (isMainThread) setTimeout(() => { throw new Error('boom'); }, 1500);\n`);
+    const pty = terminal(t, asked(t), { node: ['--import', hook] });
+    if (off) {
+      await pty.see('m mouse: on');
+      pty.type('m');
+    }
+    // `gone` looks for it.
+    await pty.gone(1);
+    assert.equal(times(pty.out(), MOUSE_ON), 1);
+  }
+});
+
+test('terminal: with the mouse off, a long command is written whole, and a read does not write it again', async (t) => {
+  const registry = makeRegistry(t, { timeout: 2000 });
+  made.orchestrator(registry, { gone: true, repo: `/made/up/${'orchard-'.repeat(12)}end` });
+  const pty = terminal(t, registry);
+  await pty.see('Restart the orchestrator');
+  const command = `jorch start /made/up/${'orchard-'.repeat(12)}end --permission-mode auto --replace`;
+  assert.ok(command.length > 80);
+  assert.ok(!pty.out().includes(command));
+  pty.type('m');
+  await until(() => pty.out().includes(`\x1b[?7h${command}\x1b[?7l`), () => `the command in ${JSON.stringify(pty.out().slice(-1500))}`, 5000);
+  const before = pty.out().length;
+  registry.exec("UPDATE session SET name = 'HEAD' WHERE address = 'S1'");
+  await until(() => pty.out().slice(before).includes('● live') || pty.out().slice(before).includes('read'), 'the next read', 10_000);
+  await wait(1500);
+  assert.ok(pty.out().length > before, 'something has changed');
+  assert.ok(!pty.out().slice(before).includes(command), JSON.stringify(pty.out().slice(before)));
+  pty.type('q');
+  await pty.gone(0);
+});
+
+test('terminal: a second signal forgets nothing of what the first one was sent to', async (t) => {
+  // At once, then once jorch has ended: its child ignores both.
+  for (const pause of [0, 500]) {
+    const pty = terminal(t, asked(t));
+    await pty.see(QUESTION);
+    pty.mode('deafchild');
+    pty.type('\r');
+    await pty.see('WINDOW of S2');
+    const [child, jorch] = await until(() => pty.contents('pids').trim().split('\n').length === 2
+      && pty.contents('pids').trim().split('\n').map(Number), 'jorch and its child');
+    process.kill(pty.pid(), 'SIGTERM');
+    await until(() => !running(jorch), 'the end of jorch', 2000);
+    await wait(pause);
+    process.kill(pty.pid(), 'SIGTERM');
+    await pty.gone(143);
+    await until(() => !running(child), `the end of ${child} after ${pause} ms`, 5000);
   }
 });

@@ -1,5 +1,6 @@
-// The screen of the terminal console: from the last message of the reads, a choice, a size and a time to lines of text, and from
-// the bytes of the keyboard to keys. Pure: no registry, no process, no clock of its own.
+// The screen of the terminal console: from the last message of the reads, a choice, a size and a time to lines of text, from the
+// bytes of the keyboard to keys and events of the mouse, and from these to what they ask. Pure: no registry, no process, no clock
+// of its own.
 import { markOf } from '../app/concepts/marks.ts';
 import { handoverSaying, partyName } from '../app/live/party.ts';
 import { duration, time } from '../app/live/time.ts';
@@ -58,6 +59,21 @@ export function cut(text, width) {
 
 const pad = (text, width) => text + ' '.repeat(Math.max(0, width - widthOf(text)));
 
+// The rows that a terminal of `cols` columns takes to write `text` in one go: what does not fit in a row goes to the next one.
+function screenRows(text, cols) {
+  const rows = [''];
+  let used = 0;
+  for (const [grapheme, columns] of graphemes(text)) {
+    if (used + columns > cols) {
+      rows.push('');
+      used = 0;
+    }
+    rows[rows.length - 1] += grapheme;
+    used += columns;
+  }
+  return rows;
+}
+
 /** `text` on as many lines as it takes, cut after a space where there is one. No character is lost, spaces included. */
 export function wrap(text, width) {
   const lines = [];
@@ -87,22 +103,74 @@ export function wrap(text, width) {
   return lines.map((one) => (widthOf(one) > width ? one.trimEnd() : one));
 }
 
-// --- Keys ----------------------------------------------------------------------------------------------------------------
+// --- Keys and mouse ------------------------------------------------------------------------------------------------------
 
-// An escape sequence that is whole (CSI, then SS3), one that may still go on, or one character.
-const KEY = /\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[@-~]|(\x1b(?:\[[0-?]*[ -/]*|O)?$)|\x1b|[^]/gu;
+// An event of the mouse in the old form, `ESC [ M` and three characters, that a terminal without the SGR form sends; then the
+// start of one; then an escape sequence that is whole (CSI, then SS3), one that may still go on, or one character.
+const KEY = /\x1b\[M[^]{3}|(\x1b\[M[^]{0,2}$)|\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[@-~]|(\x1b(?:\[[0-?]*[ -/]*|O)?$)|\x1b|[^]/gu;
+// An event of the mouse in the SGR form: button, column and line, then `M` when pressed and `m` when released.
+const MOUSE = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/;
+const LETTERS = { q: 'quit', '\x03': 'quit', k: 'up', j: 'down', m: 'mouse', d: 'scroll-down', u: 'scroll-up', '\r': 'enter', '\n': 'enter' };
 
-/** The keys of a chunk of the keyboard, after `pending`, the start of a sequence that the chunk before has cut. */
+/**
+ * The keys of a chunk, after `pending`, the start of a sequence that the chunk before has cut. An event of the mouse is in its
+ * place among them, as `{ button, y, up }`, `y` the line of the screen from 0. Those of the old form are dropped.
+ */
 export function keysIn(pending, chunk) {
   const keys = [];
-  for (const [key, rest] of (pending + chunk).matchAll(KEY)) {
-    if (rest !== undefined) return { keys, pending: rest };
-    if (key === 'q' || key === '\x03') keys.push('quit');
-    else if (key === 'k' || /^\x1b(\[[\d;]*|O)A$/.test(key)) keys.push('up');
-    else if (key === 'j' || /^\x1b(\[[\d;]*|O)B$/.test(key)) keys.push('down');
-    else if (key === '\r' || key === '\n' || key === '\x1bOM') keys.push('enter');
+  for (const [key, oldForm, rest] of (pending + chunk).matchAll(KEY)) {
+    if (oldForm !== undefined || rest !== undefined) return { keys, pending: oldForm ?? rest };
+    const mouse = MOUSE.exec(key);
+    if (mouse) keys.push({ button: Number(mouse[1]), y: Number(mouse[3]) - 1, up: mouse[4] === 'm' });
+    else if (Object.hasOwn(LETTERS, key)) keys.push(LETTERS[key]);
+    else if (/^\x1b(\[[\d;]*|O)A$/.test(key)) keys.push('up');
+    else if (/^\x1b(\[[\d;]*|O)B$/.test(key)) keys.push('down');
+    else if (key === '\x1bOM') keys.push('enter');
   }
   return { keys, pending: '' };
+}
+
+// Two clicks, or two steps of the wheel, that follow one another by less than this are one gesture.
+const QUICK = 500;
+const MODIFIERS = 4 | 8 | 16;
+const LEFT = 0;
+const WHEEL_UP = 64;
+const WHEEL_DOWN = 65;
+
+/**
+ * What an event of the mouse asks, at `now`. `at` is what each line of the screen as last drawn holds, `list` the entries,
+ * `choice` the chosen one, and `state` what the former events have left: give it back to the next one. `act` is, when there is
+ * one, `{ choose: choice }`, `{ open: choice }`, which does what Enter does on it, or `{ step: -1 or 1, on: 'lists' or 'detail' }`.
+ */
+export function mouseIn(state, { button, y, up }, { at, list, choice }, now) {
+  const wheel = button & ~MODIFIERS;
+  if (wheel === WHEEL_UP || wheel === WHEEL_DOWN) {
+    if (up) return { state }; // a wheel is never released
+    // Choosing a line moves the lists and the detail: quick steps all act where the first one did.
+    const on = state.wheel && now - state.wheel.time < QUICK ? state.wheel.on : at[y]?.on;
+    return { state: { ...state, wheel: { on, time: now } }, act: on && { step: wheel === WHEEL_UP ? -1 : 1, on } };
+  }
+  if (button !== LEFT) return { state: { ...state, press: null } };
+  // The click counts at the release: what the press opened would be given the release.
+  if (!up) return { state: { ...state, press: { y, key: at[y]?.key } } };
+  const { press, click } = state;
+  const next = { ...state, press: null };
+  if (press?.y !== y) return { state: next };
+  // The entry may have left since it was drawn, or since the first click: then it is not chosen, and another is not in its place.
+  const found = (key) => {
+    const index = list.findIndex((entry) => entry.key === key);
+    return index < 0 ? undefined : { key, index };
+  };
+  // The first click has moved the lines, maybe: the second one opens what the first one chose, not what is there now.
+  if (click?.y === y && now - click.time < QUICK) {
+    const first = found(click.key);
+    return { state: { ...next, click: null }, act: first && { open: first } };
+  }
+  const there = press.key !== undefined && at[y]?.key === press.key ? found(press.key) : undefined;
+  return {
+    state: { ...next, click: there ? { y, key: there.key, time: now } : null },
+    act: there && (there.key === choose(list, choice).key ? { open: there } : { choose: there }),
+  };
 }
 
 // --- Entries -------------------------------------------------------------------------------------------------------------
@@ -480,6 +548,7 @@ function lists(list, chosen, { overview, status, readAt, width, color, now }) {
   const name = Math.min(16, Math.max(10, ...sessions.map((entry) => widthOf(clean(entry.name)))));
   const live = status === 'live';
   const rows = [];
+  const keys = []; // of the entry of each row that has one
   let at = 0;
   let head = 0;
   for (const [section, none, taken] of [
@@ -506,6 +575,7 @@ function lists(list, chosen, { overview, status, readAt, width, color, now }) {
       const rest = left.slice(start.length + glyph.length);
       rows.push(paint([[start], [sign, { tone }], [since ? `${pad(rest, width - widthOf(start + sign) - widthOf(since))}${since}` : rest]],
         width, color, selected));
+      keys[rows.length - 1] = entry.key;
       if (selected) {
         at = rows.length - 1;
         head = entry === own[0] ? header : at;
@@ -518,11 +588,12 @@ function lists(list, chosen, { overview, status, readAt, width, color, now }) {
       : live ? nobody : 'Unknown now: nothing was here at the last read.';
     rows.push(paint([[`  ${said}`]], width, color));
   }
-  return { rows, at, head };
+  return { rows, keys, at, head };
 }
 
-// The detail of the chosen entry, in blocks: its head, then the commands, `whole` and before the texts.
-function detail(entry, width, color) {
+// The detail of the chosen entry, in blocks: its head, then the commands, before the texts. With the mouse off, a command whose
+// rows are `high` at most has them as the terminal cuts it, and `one`, the text to write in one go, so that a selection copies it.
+function detail(entry, width, color, { cols, mouse, high }) {
   if (!entry) return [];
   const { glyph, tone } = mark(entry.mark);
   const who = entry.address !== undefined ? `${clean(entry.address)}  ${clean(entry.name)}` : clean(entry.plan ?? '');
@@ -531,37 +602,73 @@ function detail(entry, width, color) {
     ? paint([[line]], width, color)
     : paint([[glyph, { tone }], [line.slice(glyph.length), { bold: true }]], width, color))) }];
   for (const [lead, command] of entry.commands ?? []) {
-    const lines = wrap(clean(command), width - 2).map((line) => `  ${line}`);
-    blocks.push({ lines: [...(lead ? wrap(lead, width) : []), ...lines], whole: true });
+    if (lead) blocks.push({ lines: wrap(lead, width) });
+    const one = clean(command);
+    const rows = mouse ? [] : screenRows(one, cols);
+    blocks.push(!mouse && rows.length <= high ? { lines: rows, command: true, one }
+      : { lines: wrap(one, width - 2).map((line) => `  ${line}`), command: true });
   }
   for (const text of entry.texts.filter(Boolean)) blocks.push({ lines: paragraphs(text).flatMap((line) => wrap(line, width)) });
   return blocks;
 }
 
-function fitted(blocks, room, width, color) {
-  const all = blocks.flatMap((block) => block.lines);
-  if (all.length <= room) return all;
+/**
+ * The place in the detail of the entry `key`, `by` lines lower. It stops at both ends, `last` being the lower one as last drawn,
+ * so that several steps between two drawings count as they are given.
+ */
+export function scrolled(scroll, key, by) {
+  const { from, last = Infinity } = scroll.key === key ? scroll : { from: 0 };
+  return { key, from: Math.max(0, Math.min(from + by, last)), last };
+}
+
+// The lines of the detail in `room` lines, from the line `from` when it is too high: the last one then says so. `wraps` are the
+// commands to write in one go, each at its line `at`, over `count` lines.
+function fitted(entry, room, from, { width, cols, mouse, color }) {
+  const made = (high) => detail(entry, width, color, { cols, mouse, high });
+  const height = (blocks) => blocks.reduce((sum, block) => sum + block.lines.length, 0);
+  let blocks = made(room);
+  const over = height(blocks) > room;
+  const high = over ? room - 1 : room;
+  if (over) blocks = made(high);
+  const last = Math.max(0, height(blocks) - high);
+  const first = Math.max(0, Math.min(from, last));
   const lines = [];
-  for (const { lines: block, whole } of blocks) {
-    const left = room - 1 - lines.length;
-    if (block.length > left) {
-      // A text may be cut in its middle, a command is not: it is left out whole.
-      if (!whole) lines.push(...block.slice(0, left));
-      break;
-    }
-    lines.push(...block);
+  const wraps = [];
+  let start = -first;
+  for (const block of blocks) {
+    const count = block.lines.length;
+    const whole = start >= 0 && start + count <= high;
+    // A command is not shown in part, unless it is higher than the detail: it would be taken for the whole one.
+    const blank = block.command && count <= high && !whole;
+    block.lines.forEach((line, index) => {
+      if (start + index >= 0 && start + index < high) lines.push(blank ? '' : line);
+    });
+    if (block.one !== undefined && whole) wraps.push({ at: start, count, text: block.one });
+    start += count;
   }
-  return [...lines, paint([['… more: a higher or wider terminal shows it all']], width, color)];
+  if (!over) return { lines, wraps, from: first, last };
+  const [where, keys] = first === 0 ? ['below', 'd'] : first === last ? ['above', 'u'] : ['above and below', 'd, u'];
+  const more = `… more ${where}: ${keys}${mouse ? ' or the wheel' : ''}`;
+  return { lines: [...lines, paint([[more]], width, color)], wraps, from: first, last };
 }
 
 /**
  * The lines to draw, at most `rows`, none wider than `cols - 1`: the last column is left free, so that nothing wraps or
  * scrolls. `message` is the last one of the reads, with `received`, when it came; `top`, the first line shown of the lists;
- * `notice`, what the last key has to say. Returns the lines, the choice and the top that hold now.
+ * `scroll`, that of the detail, its first line `from`, with the `key` of its entry; `notice`, what the last key has to say;
+ * `mouse`, whether the mouse is on. Off, a command may take the whole width: `wraps` says at which line `at`, over how many,
+ * `count`, the terminal is to wrap the `text` by itself. Returns the lines, `wraps` and `at`, what each line holds:
+ * `{ on: 'lists', key }` for an entry, `{ on: 'lists' }`, `{ on: 'detail' }` or nothing; then the choice, the `top` and the
+ * `scroll` that hold now.
  */
-export function render({ message, choice = { key: null, index: 0 }, top = 0, notice = '', cols, rows, now, color = false }) {
+export function render({
+  message, choice = { key: null, index: 0 }, top = 0, scroll = { key: null, from: 0 }, notice = '', mouse = true, cols, rows, now,
+  color = false,
+}) {
   const width = cols - 1;
-  if (cols < MIN_COLS || rows < MIN_ROWS) return { lines: [cut(`Needs a terminal of ${MIN_COLS}x${MIN_ROWS}, q quits`, width)], top, choice };
+  if (cols < MIN_COLS || rows < MIN_ROWS) {
+    return { lines: [cut(`Needs a terminal of ${MIN_COLS}x${MIN_ROWS}, q quits`, width)], wraps: [], at: [], top, choice, scroll };
+  }
   const overview = message?.overview ?? null;
   const status = reading(message, now);
   const list = entries(overview, now);
@@ -573,7 +680,8 @@ export function render({ message, choice = { key: null, index: 0 }, top = 0, not
   const { glyph, tone, name } = mark(`connection.${status}`);
   const readAt = message?.readAt;
   const state = [[glyph, { tone }], [` ${name.toLowerCase()}, read ${readAt ? time(readAt, now, true) : 'unknown'}`]];
-  const keys = [['↑↓', { bold: true }], [' choose   '], ['Enter', { bold: true }], [' open its window   '], ['q', { bold: true }], [' quit']];
+  const keys = [['↑↓', { bold: true }], [' choose  '], ['Enter', { bold: true }], [' open its window  '], ['q', { bold: true }], [' quit  '],
+    ['m', { bold: true }], [` mouse: ${mouse ? 'on' : 'off'}`]];
   const length = (parts) => parts.reduce((sum, [text]) => sum + widthOf(text), 0);
   const gap = width - length(keys) - length(state);
   const footer = gap >= 3 ? [[...keys, [' '.repeat(gap)], ...state]] : [keys, state];
@@ -587,8 +695,10 @@ export function render({ message, choice = { key: null, index: 0 }, top = 0, not
 
   // The detail takes half of the height at most, and leaves 3 lines at least to the lists.
   const room = rows - head.length - tail.length - 1;
-  const shown = fitted(detail(chosen, width, color), Math.max(1, Math.min(Math.floor(rows / 2), room - 4)), width, color);
-  const below = [...(shown.length ? [rule, ...shown] : []), rule, ...tail];
+  // The detail goes back to its top when another entry is chosen.
+  const from = scroll.key === held.key ? scroll.from : 0;
+  const shown = fitted(chosen, Math.max(1, Math.min(Math.floor(rows / 2), room - 4)), from, { width, cols, mouse, color });
+  const below = [...(shown.lines.length ? [rule, ...shown.lines] : []), rule, ...tail];
 
   const height = rows - head.length - below.length;
   const body = lists(list, chosen, { overview, status, readAt, width, color, now });
@@ -598,5 +708,39 @@ export function render({ message, choice = { key: null, index: 0 }, top = 0, not
   if (body.at >= first + height) first = body.at - height + 1;
   const window = body.rows.slice(first, first + height);
   while (window.length < height) window.push('');
-  return { lines: [...head, ...window, ...below], top: first, choice: held };
+
+  const under = head.length + height + 1; // the first line of the detail
+  const at = [];
+  window.forEach((line, index) => (at[head.length + index] = { on: 'lists', key: body.keys[first + index] }));
+  shown.lines.forEach((line, index) => (at[under + index] = { on: 'detail' }));
+  return {
+    lines: [...head, ...window, ...below], wraps: shown.wraps.map((one) => ({ ...one, at: under + one.at })), at, top: first, choice: held,
+    scroll: chosen ? { key: held.key, from: shown.from, last: shown.last } : scroll,
+  };
+}
+
+/**
+ * What to write for the terminal to show `frame`, where `drawn` is what the former writes have left on its rows: nothing where
+ * nothing has changed, so that a selection is not undone. A row is written at its place, with no new line: the screen cannot
+ * scroll. A command of `wraps` is written in one go, with the wrap of the terminal for it alone, after its rows are cleared: after
+ * it, clearing to the end of the line would take away a character of the last column.
+ */
+export function changes(drawn, { lines, wraps }, cols, rows) {
+  const holds = Array.from({ length: Math.max(rows || 0, lines.length) }, (_, row) => lines[row] ?? '');
+  for (const { at, count, text } of wraps) {
+    for (let index = 0; index < count; index += 1) holds[at + index] = `\n${index}\n${cols}\n${text}`;
+  }
+  const place = (row) => `\x1b[${row + 1};1H`;
+  let out = '';
+  for (let row = 0; row < holds.length; row += 1) {
+    const command = wraps.find((one) => one.at === row);
+    if (command) {
+      const its = Array.from({ length: command.count }, (_, index) => row + index);
+      if (its.some((one) => holds[one] !== drawn[one])) {
+        out += `${its.map((one) => `${place(one)}\x1b[K`).join('')}${place(row)}\x1b[?7h${command.text}\x1b[?7l`;
+      }
+      row += command.count - 1;
+    } else if (holds[row] !== drawn[row]) out += `${place(row)}${holds[row]}\x1b[K`;
+  }
+  return { out, drawn: holds };
 }
