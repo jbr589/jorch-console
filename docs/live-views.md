@@ -1,7 +1,8 @@
 # Live views: what they show, and how they read the registry
 
-The console has four views on the registry of jorch, Sessions, Run, Plans and Costs, and one on the files of the trunks, Ideas. They only read. This
-page is their specification, for who works on the console; to use it, read the [README](../README.md).
+The console has four views on the registry of jorch, Sessions, Run, Plans and Costs, and one on the files of the trunks, Ideas. They only read.
+It also has [a screen in the terminal](#the-terminal-screen), which reads the same and runs one command of jorch, on a key of the human.
+This page is their specification, for who works on the console; to use it, read the [README](../README.md).
 
 The reader wants five answers without asking anybody: what waits for me, what is stuck and who must move, what runs, what comes next, and what a
 run gave.
@@ -9,9 +10,11 @@ From schema 7, the registry keeps what each closed session has cost: "Costs" sho
 
 ## Rules
 
-- The console never writes in the registry, never creates a file or a folder in it, and never runs the `jorch` command: outside a session,
-  jorch takes its caller for the human. The one program that it runs is git, for the two reads of "Slots and queue", the three of
-  "Ideas", the one of "Costs" and those of "The acceptance", "Several repositories" and "The level asked for".
+- The console never writes in the registry and never creates a file or a folder in it. Outside a session, jorch takes its caller for the
+  human: the server never runs the `jorch` command, and [the terminal screen](#the-terminal-screen) runs `jorch show` only, when the human
+  presses Enter. As any command of jorch, it may write in the registry. The one other program that the console runs is git, for the two reads
+  of "Slots and queue", the three of "Ideas", the one of "Costs" and those of "The acceptance", "Several repositories" and "The level asked
+  for".
 - A read is one bounded transaction, ended at once. A read left open makes the writes of jorch fail: a command after 5 seconds, a hook
   after 25.
 - Every text of the registry is shown as text, never as HTML. No `innerHTML`, no request to a third party.
@@ -393,6 +396,74 @@ An address says nothing of the order of the closures.
 
 In every group, a session links to `/sessions/<address>` only when it has a `run`, live or over: a talk, a framing and an orchestrator have no
 page.
+
+## The terminal screen
+
+`npm run terminal` shows one screen, from the value of `readOverview`: the five numbers with the signs and words of Sessions; then FOR YOU,
+WORKING with the slots, and QUEUE, one line each; then the detail of the chosen line; then the keys, with the state of the read and its time.
+WORKING holds the stuck first, then what works, then what is at rest. It needs Node and the checkout only, no package and no build.
+
+Three files: `server/screen.mjs`, pure functions from an overview, a choice, a size and a time to lines of text; `server/terminal-reads.mjs`,
+the reads, in a thread of their own, since a read may wait for SQLite or git; `server/terminal.mjs`, the keys, the drawing, the thread and the
+window.
+
+### The lines
+
+| In the overview | Line | Enter opens |
+| --- | --- | --- |
+| `waiting`: `gate` | FOR YOU; the session has no line in WORKING | its session |
+| `waiting`: `no-go` | FOR YOU; the session has no line in WORKING | the orchestrator in `tell`, who asks the new go; without one, nothing |
+| `waiting`: `plan` | FOR YOU; the plan has no line in QUEUE | the orchestrator in `tell`; without one, nothing |
+| `waiting`: `ceiling` | FOR YOU; its plans stay in QUEUE, and the orchestrator in WORKING | the orchestrator in `tell`; without one, nothing |
+| `waiting`: `request`, `unacknowledged`, `handover` | FOR YOU; the session stays in its group, since its own work goes on | the session in `address` |
+| `waiting`: `orchestrator`, `setting`, `repository`, or an unknown kind | FOR YOU | nothing: the detail has the command, if any, and never the address in `former`, whose window is gone |
+| `announced` | FOR YOU, after the others, in no number | the session in `address`, where the human writes the yes |
+| `stuck`, `running` | WORKING, in three groups: stuck, `works`, the others at rest | its session |
+| `queue` | QUEUE | nothing |
+
+Two gates of one session are two lines. A session that a `gate` or a `no-go` names has no line in WORKING, whatever other entry names it; when
+it is stuck, the detail of that line says why, and it does not count in "stuck". A session of `running` whose state is `waiting` without a
+`gate` of its own has a prompt on its screen: it stays among those at rest, with the sign of `session.waiting` and words that send the human to
+its window. A plan and a session are matched by what the overview gives: the address, and for a plan its `repo` and its `name`. An address is
+opened only when it is `S` and digits.
+
+The sign of a line is that of its group (`group.*` of `app/concepts/marks.ts`), with the state in words, except `session.waiting` as above and
+`gate.announced` for what is announced. A silent session, or one whose turn is unknown, has the sign of the group at rest. Each number counts
+the lines of its group; it is `?` when the group was never read, or is empty at a read that is not the present one.
+
+The time at the right is the `since` of an entry of FOR YOU, else the last sign of life of its session; a plan of the queue has none. The
+detail says what the human has to do, the commands first and whole, then the texts; it takes half of the height at most, and ends with a line
+that says so when there is more.
+
+### Keys, windows and reads
+
+The arrows, `j` and `k` choose a line, `q` and Ctrl+C leave, and several keys received at once all count, up to an Enter that opens a window.
+The choice stays on its entry when the lists change; when that entry goes, on the line that takes its place.
+
+Enter runs `jorch show <address>`, without a shell, with the terminal on its input and output and its error stream kept. Before it, the
+registry is closed, the terminal is put back as it was, and the keys are no longer read; a git that a read waits for is ended. The screen comes
+back once `jorch` ends, which is when the human detaches from tmux, with Ctrl+b then d, or at once when the terminal is already inside the
+tmux of jorch, where `show` only changes the window. It is then read again, and nothing is shown as live until that read has come. When jorch
+refuses or is not found, a line says why, in its words when it gave some.
+
+The registry is looked at every second, read when it has changed, and every 5 seconds in any case; nothing is read while a window is open. The
+statuses are those of the server, `busy` included, with their words; the lists last read are kept or dropped as the server does, and are
+titled "as last read". A read that does not answer for 20 seconds is said `Disconnected`.
+
+### The terminal
+
+From 60 columns and 20 lines, the last column is left free and nothing overflows: a character of two columns counts as two, and an emoji that
+a terminal may show in parts counts as all of them. A line of the lists is cut with `…`, the lists scroll to keep the chosen line in sight, and
+the numbers, or the keys and the state, take two lines where one is not enough. Below that size, one line asks for a larger terminal.
+
+Control characters, escape sequences, marks of direction and characters of no width are replaced before a text of the registry is drawn. A state
+is a sign and a word; the colours are among the 16 of the terminal, and `NO_COLOR` takes them away. However the console ends, by a key,
+SIGTERM, SIGHUP, SIGINT, SIGQUIT or an error, the former screen, the cursor and the settings of the terminal are back. Without a terminal on its input and its output, it
+says so on one line and exits with 1.
+
+Left aside: answering a question from the screen, the Claude quota, the instructions and the requests that wait for nobody, the closed
+sessions, the former orchestrators still open (`relieved`), the closure agreed ahead (`ahead`), the plans that are not in the queue with their
+notes (`plans`), ideas, costs, a filter, the mouse, and a command installed on the `PATH`.
 
 ## Run
 

@@ -17,6 +17,7 @@
   "scripts": {
     "build": "node scripts/build-concepts.mjs && ng build",
     "start": "exec node server/server.mjs",
+    "terminal": "exec node server/terminal.mjs",
     "preview": "node scripts/serve.mjs",
     "check": "node scripts/check-content.mjs && node scripts/size.mjs && node scripts/build-concepts.mjs && ngc -p tsconfig.json --noEmit && node --test \"test/*.test.mjs\"",
     "test:e2e": "playwright test"

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **A first screen in the terminal.** `npm run terminal` shows what waits for you, what is stuck, at work and at rest, and the queue, with the
+  detail of the chosen line, and Enter opens the window of its session with `jorch show`, the one command of jorch that it runs. It needs no
+  browser, no `npm ci` and no build. It follows the registry as the pages do, from 60 columns and 20 lines.
 - **Costs.** A new page shows what your closed sessions have cost, at API prices: the total with a bar for each day, then a table of the
   sessions with their time and cost, beside the estimate of the plan for a run. It filters by period, repository, type and words, sorts by any
   column, and keeps the choice in its address. "Costs" is now a link of the bar. It reads the texts of the plans of closed runs with git, and

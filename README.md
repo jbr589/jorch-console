@@ -6,7 +6,10 @@
 </picture>
 
 The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repositories. It shows
-in your browser what waits for you, what runs, what is stuck and what comes next. It only reads: you act in your terminal.
+in your browser what waits for you, what runs, what is stuck and what comes next. Its pages only read: you act in your terminal.
+
+It also has one screen for the terminal, `npm run terminal`: what waits for you, what works and the queue, and Enter opens the window of
+the chosen session.
 
 ![The Sessions page of the console, dark: the bar with Concepts, Sessions, Plans, Ideas and Costs, the last one marked soon; five numbers, 1 for you, 0 stuck, 2 working, 1 at rest and 0 queued; a question that the session EXPORT asks you, with its two answers and the command that shows its window; and two sessions that work, the orchestrator JORCH and the run SEARCH](docs/sessions.png)
 
@@ -14,6 +17,10 @@ in your browser what waits for you, what runs, what is stuck and what comes next
 
 ## What you see
 
+- **The terminal screen** (`npm run terminal`): the five numbers of Sessions; what waits for you, what is stuck, at work and at rest, and
+  the queue, one line each; below, the detail of the chosen line, with a question and its answers, or the command to type. The arrows, or
+  `j` and `k`, choose a line, Enter opens its window with `jorch show`, and `q` or Ctrl+C leaves. To come back from a window, detach from
+  tmux with Ctrl+b then d. It needs a terminal of 60 columns and 20 lines.
 - **Sessions** (`/sessions`): five numbers that stay in view, for you, stuck, working, at rest and queued; then what waits for you, with the
   answers of each question, what is stuck, what works, what is at rest and which slots are held, the share of your Claude quota used with the
   ceiling of the day, the queue with what each plan waits for, and what was closed. The share is shown with a jorch that keeps it in
@@ -55,7 +62,7 @@ you have written it in a text that the page shows.
 - **Node 24.15 or later** and **git**, as jorch. A machine that runs jorch has both. On Ubuntu 24.04 or Debian 12, and later,
   `sudo apt update && sudo apt install curl git` brings git, and `curl`, which the installer of [nvm](https://github.com/nvm-sh/nvm) uses;
   `nvm install 24` then installs Node.
-- A browser.
+- A browser, for the web pages. The terminal screen needs none, nor `npm ci` nor a build: only Node, this folder and, for Enter, `jorch`.
 
 ## Install and run
 
@@ -79,6 +86,8 @@ console: reads the registry in /made/up/state/jorch
 Open [http://127.0.0.1:4174/sessions](http://127.0.0.1:4174/sessions). The server runs until Ctrl+C. The next time, `npm start` in this folder is
 enough.
 
+- **The terminal screen:** `npm run terminal` in this folder, without the server. It comes with the version after 0.2.0: the tag
+  `v0.2.0` has it not.
 - **Another port:** `PORT=4180 npm start`.
 - **Through a tunnel,** as from another machine with `ssh -L`, take the same port on both sides. On your machine, run
   `ssh -L 4174:127.0.0.1:4174 <machine>` (the usual port; `<machine>` runs the console), then open
@@ -118,7 +127,9 @@ Update the console, [as above](#update-and-come-from-010), when it is the one be
 ## What to know
 
 - **Another account of the machine can read the console while it runs.** It listens on this machine only, and asks for no password.
-- It never writes in the registry, creates no file beside it and never runs the `jorch` command.
+- It never writes in the registry and creates no file beside it. The server never runs the `jorch` command. The terminal screen runs one,
+  `jorch show <address>`, when you press Enter and never otherwise: as when you type it yourself, `jorch` may then write in the registry
+  what was due.
 - It **runs git** in your repositories: two reads for the plans that wait; from schema 6, three for each repository where work is open,
   or, when it is the only one, where a plan waits, to tell what it lacks; three for the ideas while the page Ideas is open, and, with
   several repositories, one more for each; for a run that you have accepted and that is not merged, where its worktree is and whether
