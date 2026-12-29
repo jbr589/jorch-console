@@ -4,11 +4,11 @@ import { addGate, addHandover, addSession, upgrade } from '../test/support/regis
 import { test } from './support/live';
 import { open } from './support/site';
 
-for (const from of [2, 3, 4, 5, 6, 7, 8]) {
+for (const from of [2, 3, 4, 5, 6, 7, 8, 9]) {
   test.describe(`from schema ${from}`, () => {
     test.use({ schema: from });
 
-    test('D3: a registry upgraded to schema 9 under an open page shows what is written after it, live all along', async ({ page, live }) => {
+    test('D3: a registry upgraded to schema 10 under an open page shows what is written after it, live all along', async ({ page, live }) => {
       // Every message of the feed, from the first one, and every loss of it.
       await page.addInitScript(() => {
         const seen: string[] = [];

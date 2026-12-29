@@ -122,7 +122,7 @@ const status = (wanted) => (message) => message.status === wanted;
 const said = ({ now, ...message }) => message;
 const names = (message) => message.overview.running.map((one) => one.name);
 
-test('writer: neither `gate.writer` nor `task.writer` is in any message of the feed, any answer or any line of the server', limit, async (t) => {
+test('writer and trial: neither `gate.writer`, `task.writer`, `gate.trial` nor a row of `trial` is in any message of the feed, any answer or any line of the server', limit, async (t) => {
   const registry = makeRegistry(t);
   made.orchard(registry);
   // A go of the live run and one of the closed one: the page of each shows it.
@@ -154,7 +154,11 @@ test('writer: neither `gate.writer` nor `task.writer` is in any message of the f
   const text = 'Sloeberry: prune the damson before the frost.';
   const kept = JSON.stringify({ conversation: { id: 'ses_sloeberry', model: 'madeup-provider/sloeberry-9', try: 1, begun: true }, text });
   // The notice is in the same write: the message that counts it has read the values.
-  registry.exec(`BEGIN; UPDATE gate SET writer = 'madeup-provider/sloeberry-9#damson'; UPDATE task SET writer = '${kept}';
+  const [what, tried, later] = ['what', 'tried', 'later'].map((column) => JSON.stringify({ [column]: `Greengage ${column}.` }));
+  registry.exec(`BEGIN; UPDATE gate SET writer = 'madeup-provider/sloeberry-9#damson', trial = 'before'; UPDATE task SET writer = '${kept}';
+    INSERT INTO trial (session, plan, head, what, state, at, tried_at, tried, later_at, later, merge, words)
+      VALUES ('S3', 2, 'greengage0', '${what}', 'open', ${made.T}, ${made.T}, '${tried}', ${made.T}, '${later}', NULL, 'Greengage words.'),
+        ('S2', 1, 'greengage1', '${what}', 'good', ${made.T}, ${made.T}, '${tried}', ${made.T}, '${later}', 'greengage2', 'Greengage words.');
     INSERT INTO notice (recipient, kind, object, text, at) VALUES ('S0', 'report', 'S2', 'made up', ${made.T}); COMMIT`);
   const inbox = (message) => message.overview.running.find((one) => one.address === 'S1').inbox;
   const after = await client.next((message) => inbox(message) === inbox(before.message) + 1);
@@ -164,7 +168,7 @@ test('writer: neither `gate.writer` nor `task.writer` is in any message of the f
   assert.equal(same(after), same(before.message));
   const log = await server.end();
   for (const said of [JSON.stringify(client.messages), JSON.stringify(before.answers), log.out, log.err]) {
-    assert.doesNotMatch(said, /writer|sloeberry|damson/i);
+    assert.doesNotMatch(said, /writer|sloeberry|damson|greengage|"trial"/i);
   }
 });
 
@@ -525,7 +529,7 @@ test('outcomes: no registry and another schema keep the time of the last read, t
   registry.exec('UPDATE meta SET schema = 1');
   const other = await client.next(status('other-schema'));
   const last = client.messages.slice(0, client.messages.indexOf(other)).findLast(status('live'));
-  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7, 8, 9] }, overview: null });
+  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7, 8, 9, 10] }, overview: null });
   registry.exec(`UPDATE meta SET schema = ${lock.schema}`);
   const back = await client.next(status('live'));
   assert.deepEqual([back.schema, back.overview], [null, first.overview]);

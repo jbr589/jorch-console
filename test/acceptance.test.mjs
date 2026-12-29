@@ -166,6 +166,20 @@ test('commit to try: given with a question of acceptance, and with no other gate
   assert.equal('commit' in read(t, registry).go, false);
 });
 
+test('commit to try: of a talk, the commit alone, without the tests that jorch names under it', (t) => {
+  const registry = makeRegistry(t);
+  made.orchestrator(registry);
+  // As jorch writes the question of a talk: its commit, then one line for each test that it names, and no plan.
+  const subjects = { S3: ['c3c3c3', 'test/graft.test.mjs', 'test/prune.test.mjs'], S4: ['d4d4d4', 'test/graft.test.mjs'], S5: ['e5e5e5'] };
+  for (const [index, [address, subject]] of Object.entries(subjects).entries()) {
+    addSession(registry, address, { type: 'talk' });
+    addGate(registry, address, { id: index + 1, type: 'acceptance', target: address, subject: subject.join('\n'), options: OPTIONS });
+  }
+  const { waiting } = read(t, registry, readOverview);
+  assert.deepEqual(waiting.map((one) => [one.address, one.commit]), [['S3', 'c3c3c3'], ['S4', 'd4d4d4'], ['S5', 'e5e5e5']]);
+  assert.doesNotMatch(JSON.stringify(waiting), /test\.mjs/);
+});
+
 test('running and plans: a run that waits for the yes says so, and only that one', (t) => {
   const work = run(t);
   const { registry, head } = work;

@@ -10,10 +10,11 @@ import fifth from '../content/registry-5.lock.json' with { type: 'json' };
 import sixth from '../content/registry-6.lock.json' with { type: 'json' };
 import seventh from '../content/registry-7.lock.json' with { type: 'json' };
 import eighth from '../content/registry-8.lock.json' with { type: 'json' };
+import ninth from '../content/registry-9.lock.json' with { type: 'json' };
 import lock from '../content/registry.lock.json' with { type: 'json' };
 
 // The schemas that the console reads, each with its lock: jorch may be upgraded before the console, or after.
-const LOCKS = [second, third, fourth, fifth, sixth, seventh, eighth, lock];
+const LOCKS = [second, third, fourth, fifth, sixth, seventh, eighth, ninth, lock];
 
 // Who pays a session, as `jorch status --json` says it, in the SQL of a query on `session`. The path of the key file is only looked
 // at there: no answer of the server has it. Before schema 4, Claude Code always pays, as it is set up.

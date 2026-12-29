@@ -61,20 +61,20 @@ test('each state of the registry says what to do, another schema with all the nu
   renameSync(`${registry.file}.saved`, registry.file);
   await isLive();
 
-  const numbers = (found: number | string) => `The registry has schema ${found} and the console reads schemas 2, 3, 4, 5, 6, 7, 8 and 9`;
-  for (const without of [1, 10]) {
+  const numbers = (found: number | string) => `The registry has schema ${found} and the console reads schemas 2, 3, 4, 5, 6, 7, 8, 9 and 10`;
+  for (const without of [1, 11]) {
     registry.exec(`UPDATE meta SET schema = ${without}`);
     await shows('Other schema', new RegExp(`${numbers(without)}: update the one that is behind\\.`));
   }
-  registry.exec('UPDATE meta SET schema = 9');
+  registry.exec('UPDATE meta SET schema = 10');
   await isLive();
 
   // A number that the console reads, and a column of its lock is missing: neither side is behind.
-  for (const schema of [9, 8, 7, 6, 5, 4, 3, 2]) {
+  for (const schema of [10, 9, 8, 7, 6, 5, 4, 3, 2]) {
     registry.exec(`UPDATE meta SET schema = ${schema}; ALTER TABLE notice RENAME COLUMN handled TO done`);
     await shows('Other schema', new RegExp(`Last read: \\d\\d:\\d\\d:\\d\\d ${numbers(schema)}, `
       + 'yet a table or a column is missing: update jorch or the console, or repair the registry\\.'));
-    registry.exec('UPDATE meta SET schema = 9; ALTER TABLE notice RENAME COLUMN done TO handled');
+    registry.exec('UPDATE meta SET schema = 10; ALTER TABLE notice RENAME COLUMN done TO handled');
     await isLive();
   }
 

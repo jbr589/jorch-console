@@ -60,7 +60,8 @@ async function probe(source) {
   const states = Object.fromEntries(cases.map((one) => {
     const [[, state], [, [holder, deadline]], [, known], [, gate], [, dialog]] = one;
     const session = { address: 'S1', state, holder, deadline, process: known, dialog };
-    return [one.map(([name]) => name).join('/'), observedState({ get: () => gate }, session)];
+    // No trial: the console does not say the wait of a trial.
+    return [one.map(([name]) => name).join('/'), observedState({ get: () => gate, all: () => [] }, session)];
   }));
   process.stdout.write(JSON.stringify({ schema, sql, columns, states }));
 }

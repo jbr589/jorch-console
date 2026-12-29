@@ -23,10 +23,13 @@
   the line of the connection, and the number leads to the gate. Without one, there is no line.
 - **More links to touch.** On Sessions, the name of a plan and the type of a gate are 44 px high to touch, as the name of a plan in the header of the
   page of a run. None is over another place to touch, and no entry is more than 12 px higher.
-- **Schemas 8 and 9 of the registry**, which a later version of jorch than 0.2.0 writes. The console reads schemas 2 to 9, so it can be updated
-  before jorch. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows as such. Schema 9 keeps which model
-  of OpenCode writes a task, and what jorch keeps of its calls: neither column is sent to the browser. On Sessions, "Last act" says in words that
-  writing by OpenCode was asked or has ended.
+- **Schemas 8, 9 and 10 of the registry**, which a later version of jorch than 0.2.0 writes. The console reads schemas 2 to 10, so it can be
+  updated before jorch. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows as such. Schema 9 keeps
+  which model of OpenCode writes a task, and what jorch keeps of its calls. Schema 10 keeps the trial of the work of a run, which you run with
+  `jorch try`. Nothing that schemas 9 and 10 add is sent to the browser: the console does not list the trials, and does not say that a run waits
+  for one. On Sessions, "Last act" says in words that writing by OpenCode was asked or has ended, or that a trial was shown to you.
+- **The commit to try of a talk.** Under "Commit to try", the question of a talk shows its commit alone, without the paths of the tests that
+  jorch writes with it.
 
 ## [0.2.0]
 

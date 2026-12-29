@@ -14,7 +14,7 @@ import { isAlive, observedState } from '../server/observed.mjs';
 import { openRegistry, registryDir } from '../server/registry.mjs';
 import { alive, dead, identity, makeRegistry, temporary } from './support/registry.mjs';
 
-const OTHER = { status: 'other-schema', known: [2, 3, 4, 5, 6, 7, 8, 9] };
+const OTHER = { status: 'other-schema', known: [2, 3, 4, 5, 6, 7, 8, 9, 10] };
 const repos = ({ all }) => all('SELECT path FROM repo ORDER BY path').map((row) => row.path);
 const ok = (...paths) => ({ status: 'ok', value: paths });
 
@@ -112,7 +112,7 @@ test('outcome: no folder, no file and no table meta yet are no-registry', (t) =>
 });
 
 for (const [name, sql, found] of [
-  ['a number without a lock', 'UPDATE meta SET schema = 10', 10],
+  ['a number without a lock', 'UPDATE meta SET schema = 11', 11],
   ['a missing column', 'ALTER TABLE session DROP COLUMN kept', lock.schema],
   ['a missing table', 'DROP TABLE sent_prompt', lock.schema],
   ['meta without a row', 'DELETE FROM meta', null],

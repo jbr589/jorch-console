@@ -11,11 +11,12 @@ import fifth from '../../content/registry-5.lock.json' with { type: 'json' };
 import sixth from '../../content/registry-6.lock.json' with { type: 'json' };
 import seventh from '../../content/registry-7.lock.json' with { type: 'json' };
 import eighth from '../../content/registry-8.lock.json' with { type: 'json' };
+import ninth from '../../content/registry-9.lock.json' with { type: 'json' };
 import lock from '../../content/registry.lock.json' with { type: 'json' };
 
 /** By its number, the lock of each schema that the console reads. */
 export const LOCKS = { [second.schema]: second, [third.schema]: third, [fourth.schema]: fourth, [fifth.schema]: fifth,
-  [sixth.schema]: sixth, [seventh.schema]: seventh, [eighth.schema]: eighth,
+  [sixth.schema]: sixth, [seventh.schema]: seventh, [eighth.schema]: eighth, [ninth.schema]: ninth,
   [lock.schema]: lock };
 
 export function temporary(t) {
@@ -52,8 +53,13 @@ export function makeRegistry(t, { timeout = 0, schema = lock.schema } = {}) {
 }
 
 /** Takes away every row but `meta`: the registry of a jorch that has done nothing yet. */
-export const empty = ({ exec }) => exec(Object.keys(lock.sql.table).filter((table) => table !== 'meta')
-  .map((table) => `DELETE FROM "${table}"`).join(';'));
+export function empty({ file, exec }) {
+  // The tables of the file: a registry of a former schema has not all those of the last one.
+  const db = new DatabaseSync(file, { readOnly: true });
+  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'meta'").all();
+  db.close();
+  exec(tables.map(({ name }) => `DELETE FROM "${name}"`).join(';'));
+}
 
 /**
  * To schema 3: `gate` takes a new type, so it is built again under another name, takes its place, and gets back its index and the
@@ -114,12 +120,24 @@ const toEighth = () => ['gate', 'session'].map((table) =>
 /** To schema 9: one column, in two tables, which are not those of schema 8. */
 const toNinth = () => ['gate', 'task'].map((table) => `ALTER TABLE ${table} ADD writer TEXT`);
 
+/** To schema 10: a new table, with its index and its triggers, and one column of `gate`, all from the SQL of its lock. */
+function toTenth() {
+  const { table, index, trigger } = lock.sql;
+  return [
+    table.trial,
+    index.one_open_trial,
+    "ALTER TABLE gate ADD trial TEXT CHECK (trial IN ('before', 'after', 'none'))",
+    trigger.trial_at,
+    trigger.trial_ended,
+  ];
+}
+
 /** Upgrades a registry of the schema `from` to the last one as jorch does, in one transaction. */
 export function upgrade({ exec }, from) {
   const steps = [
     ...(from < 3 ? toThird() : []), ...(from < 4 ? ['ALTER TABLE session ADD key_file TEXT'] : []), ...(from < 5 ? toFifth() : []),
     ...(from < 6 ? toSixth() : []), ...(from < 7 ? ['ALTER TABLE session ADD cost TEXT'] : []), ...(from < 8 ? toEighth() : []),
-    ...toNinth(),
+    ...(from < 9 ? toNinth() : []), ...toTenth(),
   ];
   exec(['BEGIN IMMEDIATE', ...steps, `UPDATE meta SET schema = ${lock.schema}`, 'COMMIT'].join(';\n'));
 }

@@ -356,7 +356,8 @@ function overview(read, dir, now) {
     ...questionOf({ ...gate, plan: gate.planId }, waits),
     // A go without a plan, for a talk or a framing: nothing else says its repository.
     ...(names.several && gate.type === 'go' && gate.planId === null && gate.asksFor && { repo: names.repository(gate.asksFor) }),
-    ...(gate.type === 'acceptance' && { commit: gate.subject }),
+    // Under the commit of a talk, jorch names the tests of its question.
+    ...(gate.type === 'acceptance' && { commit: gate.subject.split('\n', 1)[0] }),
   });
   const gates = asked.map((gate) => ({ kind: 'gate', ...entryOf(gate, true) }));
   // jorch clears a start that was cut before it makes another one: that one has no say on who pays either.

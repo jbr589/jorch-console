@@ -224,9 +224,9 @@ test('path: in no message of the feed, no answer, no error and no line of the se
   // The orchestrator goes: its command has the place of the path.
   registry.exec(`UPDATE session SET process = '${dead()}' WHERE address = 'S1'`);
   await until(() => messages.includes(PLACE), 'the command');
-  registry.exec('UPDATE meta SET schema = 10');
+  registry.exec('UPDATE meta SET schema = 11');
   await ask('other-schema');
-  registry.exec("UPDATE meta SET schema = 9; UPDATE session SET process = 'not json'");
+  registry.exec("UPDATE meta SET schema = 10; UPDATE session SET process = 'not json'");
   await ask('unreadable');
   registry.exec('UPDATE session SET process = NULL; ALTER TABLE session RENAME COLUMN key_file TO other');
   await ask('other-schema');

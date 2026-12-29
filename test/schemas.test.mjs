@@ -11,7 +11,7 @@ import { readRun } from '../server/run.mjs';
 import * as made from './support/registry.mjs';
 
 const { LOCKS, T, follow, makeRegistry, makeRepo, upgrade } = made;
-const SCHEMAS = [2, 3, 4, 5, 6, 7, 8, 9];
+const SCHEMAS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 const SITUATIONS = Object.keys(made).filter((name) => typeof made[name] === 'function' && ![...made.PARTS, ...made.HANDOVERS].includes(name));
 // What some of them take, to reach their other rows.
@@ -90,8 +90,8 @@ for (const name of SITUATIONS) {
 const HANDOVER_VARIANTS = { mainHandingOver: [{ gone: true }], runHandingOver: [{ gone: true }] };
 for (const name of made.HANDOVERS) {
   for (const option of [undefined, ...(HANDOVER_VARIANTS[name] ?? [])]) {
-    test(`D1: ${name}${option ? ` ${JSON.stringify(option)}` : ''} gives the same overview and runs on schemas 5 to 9`, (t) => {
-      const [fifth, ...later] = onEach(t, (registry) => made[name](registry, option), [5, 6, 7, 8, 9]);
+    test(`D1: ${name}${option ? ` ${JSON.stringify(option)}` : ''} gives the same overview and runs on schemas 5 to 10`, (t) => {
+      const [fifth, ...later] = onEach(t, (registry) => made[name](registry, option), [5, 6, 7, 8, 9, 10]);
       for (const one of later) assert.deepEqual(one, fifth);
     });
   }
@@ -126,7 +126,9 @@ const added = (schema) => {
 const shared = ['DROP TABLE sent_prompt', 'ALTER TABLE session DROP COLUMN kept'];
 const WITHOUT = [
   ...shared.map((sql) => [2, sql]),
-  ...[3, 4, 5, 6, 7, 8, 9].flatMap((schema) => [...shared, ...added(schema)].map((sql) => [schema, sql])),
+  ...[3, 4, 5, 6, 7, 8, 9, 10].flatMap((schema) => [...shared, ...added(schema)].map((sql) => [schema, sql])),
+  // A column of a table that a schema adds.
+  [10, 'ALTER TABLE trial DROP COLUMN words'],
 ];
 
 /** What the reader says of a registry of `schema` after `sql`. */
@@ -136,11 +138,11 @@ function outcome(t, schema, sql) {
   return reader(t, registry).read(() => 'read');
 }
 
-test('D2: what each schema adds to the one before, the columns of schemas 6 to 9 included', () => {
-  assert.deepEqual([3, 4, 5, 6, 7, 8, 9].map((schema) => added(schema).map((sql) => sql.split(' ').at(-1)).sort()), [
+test('D2: what each schema adds to the one before, the columns of schemas 6 to 10 included', () => {
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 9, 10].map((schema) => added(schema).map((sql) => sql.split(' ').at(-1)).sort()), [
     ['acknowledgement', 'instruction', 'note', 'note_plan', 'noted', 'request'], ['key_file'], ['handover'],
     ['effort', 'effort', 'label', 'repo', 'root', 'tier', 'tier'], ['cost'], ['chrome', 'chrome'],
-    ['writer', 'writer'],
+    ['writer', 'writer'], ['trial', 'trial'],
   ]);
 });
 
@@ -151,13 +153,13 @@ for (const [schema, sql] of WITHOUT) {
 }
 
 test('D2: a number without a lock is other-schema, with those that are read', (t) => {
-  for (const found of [0, 1, 10]) {
-    assert.deepEqual(outcome(t, 9, `UPDATE meta SET schema = ${found}`), { status: 'other-schema', found, known: SCHEMAS });
+  for (const found of [0, 1, 11]) {
+    assert.deepEqual(outcome(t, 10, `UPDATE meta SET schema = ${found}`), { status: 'other-schema', found, known: SCHEMAS });
   }
 });
 
 test('D2: the number says which lock a registry is held against', (t) => {
-  for (const schema of [2, 3, 4, 5, 6, 7, 8]) {
+  for (const schema of [2, 3, 4, 5, 6, 7, 8, 9]) {
     assert.equal(outcome(t, schema, `UPDATE meta SET schema = ${schema + 1}`).status, 'other-schema');
     // All that a schema adds is extra for the lock of the one before.
     assert.equal(outcome(t, schema + 1, `UPDATE meta SET schema = ${schema}`).status, 'ok');
@@ -178,7 +180,7 @@ const objects = (registry) => rows(registry, 'SELECT type, name, sql FROM sqlite
 /** A value of a page with several repositories as it reads with one: without the short names that `upgrade` of the tests gives. */
 const unnamed = (value) => JSON.parse(JSON.stringify(value).replace(/repository-\d+: ?| \(repository-\d+\)/g, ''));
 
-for (const from of [2, 3, 4, 5, 6, 7, 8]) test(`D3: the upgrade of the tests from schema ${from} gives the SQL of schema 9, and an open reader reads it next, with the same rows`, (t) => {
+for (const from of [2, 3, 4, 5, 6, 7, 8, 9]) test(`D3: the upgrade of the tests from schema ${from} gives the SQL of schema 10, and an open reader reads it next, with the same rows`, (t) => {
   const registry = makeRegistry(t, { schema: from });
   made.orchard(registry);
   // Two true repositories: from schema 6, a folder that does not exist is a repository that is gone.
@@ -286,6 +288,58 @@ for (const [column, { tables, never }] of Object.entries(UNSENT)) test(`D3: \`${
   }
   // Both columns had rows to say it of.
   assert.ok(Object.values(set).every((count) => count > 0), JSON.stringify(set));
+});
+
+/**
+ * Trials of every state and, on every gate, the trial that it names, as jorch keeps them. Their words are nowhere else: any piece
+ * of them can be looked for. Returns how many rows each has.
+ */
+function addTrials(registry, value) {
+  const sessions = rows(registry, 'SELECT address FROM session').map((row) => row.address);
+  const [plan] = rows(registry, 'SELECT id FROM plan ORDER BY id');
+  const said = (column) => JSON.stringify({ [column]: `Sloeberry ${column}: prune the damson.` });
+  for (const session of sessions) {
+    for (const state of ['open', 'good', 'bad', 'dropped']) {
+      registry.insert('trial', {
+        session, plan: plan?.id ?? 1, head: 'sloeberry0', what: said('what'), state, at: T, tried_at: state === 'open' ? null : T + 1,
+        tried: state === 'open' ? null : said('tried'), later_at: T + 2, later: said('later'), merge: state === 'open' ? null : 'damson0',
+        words: 'Sloeberry words: the damson is fine.', ended_at: T + 3,
+      });
+    }
+  }
+  registry.exec(`UPDATE gate SET trial = '${value}'`);
+  const count = (from) => rows(registry, `SELECT count(*) AS count FROM ${from}`)[0].count;
+  return { trial: count('trial'), gate: count(`gate WHERE trial = '${value}'`) };
+}
+
+test('D3: neither a row of `trial` nor `gate.trial` reaches the browser: every situation gives the same answers with them', async (t) => {
+  const repo = trueRepo(t);
+  repo.idea('pears');
+  repo.commit();
+  const set = { trial: 0, gate: 0 };
+  for (const name of [...SITUATIONS, ...made.HANDOVERS]) {
+    const variants = name === 'closedWithReport' ? VARIANTS[name]
+      : [undefined, ...(VARIANTS[name] ?? []), ...(HANDOVER_VARIANTS[name] ?? [])];
+    for (const option of variants) {
+      const registry = makeRegistry(t);
+      made[name](registry, option);
+      follow(registry, repo);
+      const answers = async () => {
+        const { status, value } = readRepos(reader(t, registry));
+        assert.equal(status, 'ok');
+        return JSON.stringify([pages(t, registry), value, await ideasReader().read(value.repos)]);
+      };
+      const without = await answers();
+      const added = addTrials(registry, name.length % 2 ? 'before' : 'after');
+      set.trial += added.trial;
+      set.gate += added.gate;
+      const given = await answers();
+      assert.equal(given, without, `${name} ${JSON.stringify(option)}`);
+      assert.doesNotMatch(given, /sloeberry|damson|"trial"/i, `${name} ${JSON.stringify(option)}`);
+    }
+  }
+  // Both had rows to say it of.
+  assert.ok(set.trial > 0 && set.gate > 0, JSON.stringify(set));
 });
 
 test('D6: a gate of the type instruction waits with all its lines until answered, and a notice of a new kind is in the inbox', (t) => {
