@@ -115,13 +115,13 @@ test('D1: with one repository, every situation gives the same overview, runs and
   assert.ok(situations > 30, `${situations}`);
 });
 
-test('D2: with two repositories, schemas 7 and 8 give what schema 6 gives, ideas included', limit, async (t) => {
+test('D2: with two repositories, schemas 7 to 9 give what schema 6 gives, ideas included', limit, async (t) => {
   const [web, api] = ['web', 'api'].map((name) => trueRepo(t, name));
   for (const [repo, idea] of [[web, 'plums'], [api, 'quinces']]) {
     repo.idea(idea);
     repo.commit();
   }
-  const [sixth, ...later] = await Promise.all([6, 7, 8].map(async (schema) => {
+  const [sixth, ...later] = await Promise.all([6, 7, 8, 9].map(async (schema) => {
     const registry = makeRegistry(t, { schema });
     record(registry, web, 'web', { schema });
     record(registry, api, 'api', { schema });

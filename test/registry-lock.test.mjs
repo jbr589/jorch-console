@@ -12,7 +12,7 @@ const ROOT = join(import.meta.dirname, '..');
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:GIT_|CI_|CI$|JORCH_)/.test(name)));
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const LOCK = json(join(ROOT, 'content/registry.lock.json'));
-const FORMER = [2, 3, 4, 5, 6, 7].map((schema) => json(join(ROOT, `content/registry-${schema}.lock.json`)));
+const FORMER = [2, 3, 4, 5, 6, 7, 8].map((schema) => json(join(ROOT, `content/registry-${schema}.lock.json`)));
 
 // The 240 names of the cases, whatever order the lock holds them in.
 const names = ['launched', 'active', 'reported', 'relieved', 'closed'].flatMap((state) =>
@@ -60,6 +60,14 @@ export function observedState(tx, { address, state, holder, deadline, process, d
   return [state, reservation, harness, gate, dialog ? 'dialog' : 'no-dialog'].join('/');
 }
 `,
+};
+
+// The layout of a later jorch: observedState in a module of its own, which launch.mjs imports and does not export.
+const { 'src/launch.mjs': observed, ...base } = fake;
+const moved = {
+  ...base,
+  'src/observed.mjs': observed,
+  'src/launch.mjs': "import { observedState } from './observed.mjs';\n",
 };
 
 function temporary(t) {
@@ -118,7 +126,7 @@ test('sync: writes the schema and the answers of the code at the commit, twice t
   const before = snapshot(source.dir);
   const dir = workspace(t);
   const file = join(dir, 'content/registry.lock.json');
-  const former = () => [2, 3, 4, 5, 6, 7].map((schema) => readFileSync(join(dir, `content/registry-${schema}.lock.json`), 'utf8'));
+  const former = () => [2, 3, 4, 5, 6, 7, 8].map((schema) => readFileSync(join(dir, `content/registry-${schema}.lock.json`), 'utf8'));
   const kept = former();
   const outside = { JORCH_STATE_DIR: join(dir, 'real'), JORCH_SESSION: 'S9', HOME: dir };
   const written = [source.head.slice(0, 10), source.head].map((commit) => {
@@ -141,10 +149,11 @@ test('sync: writes the schema and the answers of the code at the commit, twice t
   for (const name of names) assert.equal(lock.states[name], name);
 });
 
-test('lock: seven schemas, 2, 3, 4, 5, 6, 7 and 8, whose answers are the same', () => {
-  assert.deepEqual([...FORMER, LOCK].map((one) => one.schema), [2, 3, 4, 5, 6, 7, 8]);
+test('lock: eight schemas, 2, 3, 4, 5, 6, 7, 8 and 9, whose answers are the same', () => {
+  assert.deepEqual([...FORMER, LOCK].map((one) => one.schema), [2, 3, 4, 5, 6, 7, 8, 9]);
   assert.ok(LOCK.columns.session.includes('cost'));
   for (const table of ['gate', 'session']) assert.ok(LOCK.columns[table].includes('chrome'), table);
+  for (const table of ['gate', 'task']) assert.ok(LOCK.columns[table].includes('writer'), table);
   for (const one of FORMER) assert.deepEqual(LOCK.states, one.states);
 });
 
@@ -169,6 +178,28 @@ for (const lock of [...FORMER, LOCK]) {
     }
   });
 }
+
+for (const [where, files] of [['src/launch.mjs', fake], ['src/observed.mjs', moved]]) {
+  test(`sync and drift: observedState is found in ${where}`, (t) => {
+    const source = jorch(t, files);
+    const dir = locked(t, source);
+    const lock = json(join(dir, 'content/registry.lock.json'));
+    assert.deepEqual(Object.keys(lock.states).sort(), [...names].sort());
+    for (const name of names) assert.equal(lock.states[name], name);
+    const { status, output } = run('concepts-drift.mjs', dir, ['--from', source.dir]);
+    assert.equal(status, 0, output);
+    assert.match(output, /the schema lock matches main of jorch/);
+  });
+}
+
+test('drift: a lock made before observedState has moved is compared with a main where it has', (t) => {
+  const source = jorch(t, fake);
+  const dir = locked(t, source);
+  source.publish(moved);
+  const { status, output } = run('concepts-drift.mjs', dir, ['--from', source.dir]);
+  assert.equal(status, 0, output);
+  assert.match(output, /the schema lock matches main of jorch/);
+});
 
 test('sync: --from a folder of the checkout takes the whole tree, and leaves no temporary folder', (t) => {
   const source = jorch(t, { ...fake, 'docs/notes.md': 'notes\n' });

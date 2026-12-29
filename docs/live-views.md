@@ -70,11 +70,13 @@ retire an address on purpose, remove its line by hand, then sync. A new state al
 under the name of its number, and give up those that no registry has any more. Then write the new one, adapt `server/`, and run the tests:
 
 ```sh
-cp content/registry.lock.json content/registry-8.lock.json   # read it too in server/registry.mjs
+cp content/registry.lock.json content/registry-9.lock.json   # read it too in server/registry.mjs
 git -C <checkout of jorch> rev-parse HEAD                    # the commit of the installed jorch, when that checkout is the one installed
 node scripts/sync-registry.mjs --from <checkout of jorch> --at <commit>
 npm run check && npm run build && npm run test:e2e
 ```
+
+The script takes `observedState` from `src/observed.mjs`, or from `src/launch.mjs` at a commit of jorch that has not that file.
 
 ## Reading the registry
 
@@ -104,7 +106,7 @@ Knowledge of the schema stays in this file and in `server/`: the browser never s
 
 ## Observed states
 
-`interrupted`, `failed-start` and `waiting` are not stored: each reader works them out, as `observedState` in `src/launch.mjs` of jorch,
+`interrupted`, `failed-start` and `waiting` are not stored: each reader works them out, as `observedState` in `src/observed.mjs` of jorch,
 with `isAlive`, `holds` and `asks` in `src/hold.mjs`.
 
 - A process is kept as a JSON text `{pid, starttime, boot_id}`. It is alive when `/proc/<pid>/stat` gives the same start time (field 22 of
@@ -981,18 +983,20 @@ line for it. A registry of schema 2 has none, so it needs no word of its own.
 
 ### The schemas
 
-The console reads seven schemas: 2, 3, that of this section, 4, that of "Who pays" below, 5, that of "The handover", 6, that of several
-repositories under one orchestrator, 7, that which keeps the cost of a session, and 8, that which keeps whether Claude in Chrome is asked for. So jorch
-can be installed before or after the console is changed, and be upgraded while the console runs. Each one only adds to the one before. Schema 3:
-the tables `request`, `note`, `note_plan`, `instruction` and `acknowledgement`, the column `session.noted`, and the type `instruction` of a gate.
-Schema 4: the column `session.key_file`. Schema 5: the table `handover`. Schema 6: the columns `repo.label`, `repo.root`, `gate.repo`,
-`gate.tier`, `gate.effort`, `session.tier` and `session.effort`. Schema 7: the column `session.cost`, what a closed session has cost, which only
-`GET /api/costs` gives, as "Costs" says. Schema 8: the columns `gate.chrome` and `session.chrome`, whether Claude in Chrome is asked for, which stay on the server; the
-question of a go that asks for it says so in its own words, which the page shows as those of any question. The observed states are the same in
-all seven.
+The console reads eight schemas: 2, 3, that of this section, 4, that of "Who pays" below, 5, that of "The handover", 6, that of several repositories
+under one orchestrator, 7, that which keeps the cost of a session, 8, that which keeps whether Claude in Chrome is asked for, and 9, that which keeps
+what writes a task. So jorch can be installed before or after the console is changed, and be upgraded while the console runs. Each one only adds to
+the one before. Schema 3: the tables `request`, `note`, `note_plan`, `instruction` and `acknowledgement`, the column `session.noted`, and the type
+`instruction` of a gate. Schema 4: the column `session.key_file`. Schema 5: the table `handover`. Schema 6: the columns `repo.label`, `repo.root`,
+`gate.repo`, `gate.tier`, `gate.effort`, `session.tier` and `session.effort`. Schema 7: the column `session.cost`, what a closed session has cost,
+which only `GET /api/costs` gives, as "Costs" says. Schema 8: the columns `gate.chrome` and `session.chrome`, whether Claude in Chrome is asked for,
+which stay on the server; the question of a go that asks for it says so in its own words, which the page shows as those of any question. Schema 9: the
+columns `gate.writer`, the model with which OpenCode writes, which a go names, and `task.writer`, what jorch keeps of its calls for the task, the text
+given to it included: both stay on the server, and the question of such a go names the model in its own words. The observed states are the same in all
+eight.
 
 - Each schema has its lock: `content/registry.lock.json` for the last one, which `sync-registry.mjs` writes and `concepts-drift.mjs` compares, and
-  `content/registry-<number>.lock.json` for the former ones, 2 to 7, which no script writes again. The number in `meta.schema` says which lock a
+  `content/registry-<number>.lock.json` for the former ones, 2 to 8, which no script writes again. The number in `meta.schema` says which lock a
   registry is held against: all the tables and the columns of this one must be there.
 - `other-schema` is a number without a lock, or a table or a column that is missing. It comes with the number found, or null, and all the numbers
   known: `schema: { found: number | null; known: number[] } | null` in a `Message`.

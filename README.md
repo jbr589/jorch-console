@@ -62,7 +62,8 @@ you have written it in a text that the page shows.
 ## What it needs
 
 - [jorch](https://github.com/jbr589/jorch#readme) **0.2.0**, whose registry has schema 7, or 0.1.0, whose registry has schema 5, or a later
-  version whose registry has schema 8 (`jorch version` prints both). The console reads schemas 2 to 8, so it can be updated before jorch.
+  version whose registry has schema 8 or 9 (`jorch version` prints both). The console reads schemas 2 to 9, so it can be updated before
+  jorch.
 - The machine where jorch runs, and the same user account: the console reads the files of jorch.
 - **Linux**, WSL2 included.
 - **Node 24.15 or later** and **git**, as jorch. A machine that runs jorch has both. On Ubuntu 24.04 or Debian 12, and later,
@@ -125,9 +126,9 @@ Then reload the pages of the console that you had left open. A page that can tel
 ## When the schema is another one
 
 A later version of jorch may change the schema of its registry. The live pages then read nothing, and say `Other schema` at their top,
-with, for a schema 9:
+with, for a schema 10:
 
-> The registry has schema 9 and the console reads schemas 2, 3, 4, 5, 6, 7 and 8: update the one that is behind.
+> The registry has schema 10 and the console reads schemas 2, 3, 4, 5, 6, 7, 8 and 9: update the one that is behind.
 
 Update the console, [as above](#update-and-come-from-010), when it is the one behind.
 

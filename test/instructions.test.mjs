@@ -57,7 +57,7 @@ test('D1: each instruction in force, by id, with every field, for each scope and
 });
 
 test('D1: without an instruction there is none, and a registry of schema 2 is read without the tables that it has not', (t) => {
-  for (const schema of [2, 3, 4, 5, 6, 7, 8]) {
+  for (const schema of [2, 3, 4, 5, 6, 7, 8, 9]) {
     const registry = makeRegistry(t, { schema });
     made.interrupted(registry);
     const value = reader(t, registry)();

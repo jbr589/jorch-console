@@ -66,7 +66,7 @@ test('orchestrator: a start that failed or a lease that is closed has no resume;
   assert.deepEqual(failed.see().waiting.map((one) => [one.former, one.resume]), [['S1', null]]);
   const closed = setUp(t, made.orchestratorClosed);
   assert.deepEqual(closed.see().waiting.map((one) => [one.former, one.resume]), [['S2', null]]);
-  for (const schema of [2, 3, 4, 5, 6, 7, 8]) {
+  for (const schema of [2, 3, 4, 5, 6, 7, 8, 9]) {
     const registry = makeRegistry(t, { schema });
     made.orchestrator(registry, { gone: true });
     const reader = openRegistry({ dir: registry.dir });

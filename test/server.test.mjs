@@ -122,6 +122,52 @@ const status = (wanted) => (message) => message.status === wanted;
 const said = ({ now, ...message }) => message;
 const names = (message) => message.overview.running.map((one) => one.name);
 
+test('writer: neither `gate.writer` nor `task.writer` is in any message of the feed, any answer or any line of the server', limit, async (t) => {
+  const registry = makeRegistry(t);
+  made.orchard(registry);
+  // A go of the live run and one of the closed one: the page of each shows it.
+  for (const plan of [1, 2]) made.addGo(registry, plan, made.T, { revision: 'a1b2c3' });
+  made.addEvent(registry, made.T + 100, 'S1', 'launch', 'S3'); // a go is told only before the launch of its run
+  registry.insert('transcript', { session: 'S2', harness_id: 'h2', path: '/made/up/transcript' });
+  const repo = made.makeRepo(t);
+  repo.idea('pears');
+  repo.commit();
+  made.follow(registry, repo);
+  const server = await launch(t, { dir: registry.dir });
+  const client = await connect(t, server);
+  const paths = ['/api/runs/S1', '/api/runs/S2', '/api/runs/S3', '/api/costs', '/api/ideas'];
+  const answers = async () => {
+    const found = [];
+    for (const path of paths) found.push(await ask(server, path));
+    const [idea] = JSON.parse(found.at(-1).body).repos[0].ideas;
+    found.push(await ask(server, `/api/ideas/${idea.revision}`));
+    return found.map(({ status, body }) => ({ status, body }));
+  };
+  const before = { message: await client.next(status('live')), answers: await answers() };
+  const [first, second, third, costs] = before.answers.map((one) => one.body);
+  assert.deepEqual(before.answers.map((one) => one.status), [404, 200, 200, 200, 200, 200]);
+  // There is something to say it of: a go on each run, a closed session with a cost to tell, a question that waits.
+  assert.deepEqual([first, JSON.parse(second).go.type, JSON.parse(third).go.type], ['not found', 'go', 'go']);
+  assert.deepEqual(JSON.parse(costs).sessions.map((one) => one.address), ['S2']);
+  assert.deepEqual(before.message.overview.waiting.map((one) => one.gate), ['G1']);
+
+  const text = 'Sloeberry: prune the damson before the frost.';
+  const kept = JSON.stringify({ conversation: { id: 'ses_sloeberry', model: 'madeup-provider/sloeberry-9', try: 1, begun: true }, text });
+  // The notice is in the same write: the message that counts it has read the values.
+  registry.exec(`BEGIN; UPDATE gate SET writer = 'madeup-provider/sloeberry-9#damson'; UPDATE task SET writer = '${kept}';
+    INSERT INTO notice (recipient, kind, object, text, at) VALUES ('S0', 'report', 'S2', 'made up', ${made.T}); COMMIT`);
+  const inbox = (message) => message.overview.running.find((one) => one.address === 'S1').inbox;
+  const after = await client.next((message) => inbox(message) === inbox(before.message) + 1);
+  assert.deepEqual(await answers(), before.answers);
+  // But for the inbox and the times of the read, the overview is the one of before.
+  const same = ({ overview }) => JSON.stringify(overview).replace(/"inbox":\d+/, '');
+  assert.equal(same(after), same(before.message));
+  const log = await server.end();
+  for (const said of [JSON.stringify(client.messages), JSON.stringify(before.answers), log.out, log.err]) {
+    assert.doesNotMatch(said, /writer|sloeberry|damson/i);
+  }
+});
+
 /** A registry with a live run, its server, one client and its first message. */
 async function served(t, options) {
   const registry = makeRegistry(t);
@@ -479,7 +525,7 @@ test('outcomes: no registry and another schema keep the time of the last read, t
   registry.exec('UPDATE meta SET schema = 1');
   const other = await client.next(status('other-schema'));
   const last = client.messages.slice(0, client.messages.indexOf(other)).findLast(status('live'));
-  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7, 8] }, overview: null });
+  assert.deepEqual(said(other), { site: null, status: 'other-schema', readAt: last.readAt, schema: { found: 1, known: [2, 3, 4, 5, 6, 7, 8, 9] }, overview: null });
   registry.exec(`UPDATE meta SET schema = ${lock.schema}`);
   const back = await client.next(status('live'));
   assert.deepEqual([back.schema, back.overview], [null, first.overview]);

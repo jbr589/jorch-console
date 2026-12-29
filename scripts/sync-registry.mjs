@@ -2,7 +2,7 @@
 //   node scripts/sync-registry.mjs --from <checkout of jorch> --at <commit>
 // Its files are taken by git into a temporary folder, and run by a child process (--probe) that gets no more than PATH from here.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,7 +30,9 @@ export function readRegistry(repository, commit) {
 // The schema of an empty registry, and what observedState says of every case. The cases hold no pid and no time.
 async function probe(source) {
   const load = (name) => import(pathToFileURL(join(source, 'src', name)));
-  const [{ openRegistry }, { identity }, { observedState }] = await Promise.all(['registry.mjs', 'hold.mjs', 'launch.mjs'].map(load));
+  // observedState has its own module in jorch now: at a former commit it is still in launch.mjs.
+  const observed = existsSync(join(source, 'src/observed.mjs')) ? 'observed.mjs' : 'launch.mjs';
+  const [{ openRegistry }, { identity }, { observedState }] = await Promise.all(['registry.mjs', 'hold.mjs', observed].map(load));
   // Never the folder of the environment: a probe run by hand would open, and upgrade, a real registry.
   const registry = openRegistry({ dir: join(source, '.state') });
   const objects = registry.all('SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name');
