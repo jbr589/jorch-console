@@ -1,22 +1,22 @@
 {
-  "commit": "8cc5fbae852214e6487f2363d2b38e4c7c5ec756",
+  "commit": "26f31d659690d0c1ad43970719d6cef6a2d110ad",
   "files": {
-    "README.md": "88e44c4b51269fbc35c4b4fe2159b5f9f90d9764",
-    "cost.md": "a06c01660cd95c17fba2d2d7a00a5dedd3f843ab",
-    "epic.md": "fc059566fea9aac9384b57d29e2f913bd221a891",
-    "gate.md": "6d4c04c65c69300132f1902b83fcd0fa7b887fb7",
-    "guards.md": "588560ee6ae283b15fdaf99582ed864cf14d5176",
+    "README.md": "3120ba85f6449a61ff6e67e3fb8f39e6ec73aafc",
+    "cost.md": "2d5795748ed0e19f0275cfe6d7774e5c0800a271",
+    "epic.md": "6699fd5d4a54ebaccb6d70a00021613146ffde76",
+    "gate.md": "5100d0a1e72d596c056760cd268bd6ad6fcff510",
+    "guards.md": "166cae48353c823eaad4d1986a527423d3eefd43",
     "handover.md": "d908f2aca9ec58df05c905569d88dc3af85631a8",
     "idea.md": "e713df51035bac798e772aa036928bf4d28c529f",
     "instruction.md": "f519191e60ae9a4e3a8d8602dd53756dbedd4938",
-    "integration.md": "7e21ee83f5994fe57efce91a5fb0a81d830598a9",
+    "integration.md": "7cbf1fe4cd0e966af5f62e6f87ddbb6cd1403a6c",
     "message.md": "da8c1dfad6bf3721c7d4da7db3cab819a0b24444",
     "orchestrator.md": "98659ee68969144c6549a764c9d1c4a8f003c02a",
-    "plan.md": "80ec083715c1598e235c48fde74410a41526b7a5",
-    "queue.md": "11eeeb324c31010d8cce8791ec2fe5767afc7bc0",
+    "plan.md": "8303f513e1886bb4109fedbdf0027d734753ca36",
+    "queue.md": "f6abce8c860807f4c3c08d746563078c3c2c6cbe",
     "report.md": "4021ee6d09096217094cb1425b795f419b384e7b",
-    "session.md": "e10a88a655c318c33b7655fd328d18e3500fcfe1",
-    "task.md": "4292ebc915881d928b4adbdfe0c25134a17822e7",
-    "typed-agent.md": "50ceed7263c505373c8819a044c7747bb735160a"
+    "session.md": "c14fcae1c27fd46ff2c60c57ed4667f163e1e713",
+    "task.md": "b779f92957cc98a213e0f8246aec247e713906e7",
+    "typed-agent.md": "226141d6cf913e419fe3a825a870cdc32eec0d89"
   }
 }

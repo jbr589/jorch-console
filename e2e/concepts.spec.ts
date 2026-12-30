@@ -93,7 +93,7 @@ const written = (name: string) => markdown(name).split(/\n\s*\n|\n(?=-\s|\d+\.\s
   .replace(/^(#+|-|\d+\.)\s+/, '')
   .replace(/\[([^\]]+), in the model\]\(\.\.\/spec\/model\.md#[^)]*\)/g, 'model.md, section $1')
   .replace(/\[([^\]]+)\]\(\.\.\/spec\/([\w-]+\.md)\)/g, '$1 ($2)')
-  .replace(/\[([^\]]+)\]\(\.\.\/\.\.\/README\.md#what-it-refuses\)/g, '$1 (README.md, section “what it refuses”)')
+  .replace(/\[([^\]]+)\]\(\.\.\/\.\.\/README\.md#known-limits\)/g, '$1 (README.md, section “known limits”)')
   .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   .replace(/\*\*|`/g, '')
   .replace(/\s+/g, ' ').trim()).filter(Boolean);

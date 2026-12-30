@@ -124,19 +124,30 @@ with `isAlive`, `holds` and `asks` in `src/hold.mjs`.
   session.
 - Any other stored state: nothing is observed.
 
-**A gap, with schema 10.** jorch keeps in the table `trial` the trials of the work of a run, and says `waiting` of a run whose open trial has not
-been tried. The console reads neither that table nor `gate.trial`: it has no list of the trials, and such a run has the state that the rest of
-its row gives, so it is not said to wait for the human, on any page, nor counted so in "Slots and queue". `jorch status` lists the trials that wait.
+**A gap, with schema 10.** jorch keeps in the table `trial` the trials of the work of a run. The console reads neither that table nor
+`gate.trial`, so it does not follow the trials of jorch 0.3.0, on purpose:
+
+- A run shows its work to try before it asks its question, and jorch says `waiting` of it meanwhile. As long as no question is asked, the
+  console gives such a run the state that the rest of its row gives: it is not said to wait for the human, on any page or in the terminal
+  screen, nor counted so in "Slots and queue".
+- There is no list of the trials, neither of one put off before the merge nor of one left for after it.
+- A run whose trial is put off and whose harness is dead is in Stuck, "Interrupted", and next is the orchestrator. jorch asks nothing of the
+  orchestrator for it (`putOffTrial` in `src/pending.mjs`), and leaves it at rest until the human tries.
+
+The slot of such a run is in "Slots and queue". `jorch status` lists the trials, and has the true count of the slots.
 
 A death does not change the file: processes are looked at again every 5 seconds. So are `config.json`, `usage.json`, the time of day, on which the
 ceiling of "The Claude quota" depends, and the repositories of "Slots and queue".
 
 ## Slots and queue
 
-As `src/slots.mjs` of jorch works them out. Nothing of it is stored, but the plans, their gos and the live runs.
+As `src/slots.mjs` of jorch works them out, but for the slot of a run whose trial is put off. Nothing of it is stored, but the plans, their
+gos and the live runs.
 
 - **Slots.** Each `run` with `live = 1` holds one, whatever the state of its session and its repository: a run that is dead, has reported or waits
-  for an answer keeps its slot. Their number is `slots` in `config.json`, in the folder of the registry, a whole number above 0. It is 3 without
+  for an answer keeps its slot. Here the console leaves jorch 0.3.0, which gives back the slot of a run whose trial is put off while nothing
+  works there (`slotRuns`): the console may show more slots held than there are, or say that a plan waits for a free slot when it can start.
+  `jorch status` has the true count. Their number is `slots` in `config.json`, in the folder of the registry, a whole number above 0. It is 3 without
   the file or without the key. Any other content, or a file that cannot be read, is a setting that cannot be read: the number is then unknown.
   More slots may be held than there are: the human may launch over the number, or lower it. A `config.json` that is not a file, such as a
   FIFO, is not read.
@@ -320,6 +331,7 @@ Under the group, always: "Permission prompts, other question dialogs and some no
 - the notice `gate-unproven`: an answer is counted, and nothing proves who gave it;
 - the notice `deaf` for the human: the orchestrator is idle, and no `jorch wait` of it lives;
 - the notice `late` for the human, when the orchestrator is late on something else than an instruction;
+- what only the human can settle for the push of a trunk, which is in no table that the console reads;
 - a gate that has its answer, until jorch has judged it, and one of a dead session that another one is to relieve, until the handover is over.
 
 Neither the page nor `jorch status` tells of a question written as plain text, or of a turn that failed without a live run and without a key.
@@ -1429,7 +1441,8 @@ interface ClosedCost {
 }
 ```
 
-The facts are those of `jorch cost --json`, as `factsOf` and `sum` of `src/cost.mjs` of jorch work them out, but of every closed session:
+The facts are those of `jorch cost --json`, as `factsOf` and `sum` of `src/cost.mjs` of jorch work them out, but of every closed session,
+and without what OpenCode has used to write code (`writer` there), which jorch reads in its events:
 
 - **Which.** Every closed session that has a conversation, the last closed first, orchestrators included. A run that was handed over is one
   entry, at its last session, with the costs and the times of all its sessions.
@@ -1484,8 +1497,7 @@ when the reader leaves it, so that Back from the page of a run finds the same pl
 An update takes neither the focus, the text being typed nor the rows shown, and does not move the bars. When the row that has the focus leaves
 the first ten, the focus goes to "Show all".
 
-Left aside: the cost by model, by plan or by repository, the tokens, open sessions, an export, and an amount on another page. The picture of
-the README, `docs/sessions.png`, whose bar still marks Costs as "soon", is taken again for the release.
+Left aside: the cost by model, by plan or by repository, the tokens, open sessions, an export, and an amount on another page.
 
 ## Several repositories
 
@@ -1682,7 +1694,7 @@ when this merge was asked, your word did not let this very commit land.": jorch 
 the merge, or that has none, when your last answer about the commit holds it back. The pill says what was so when jorch
 refused it, which may be after its tests: a yes given since changes it only at the next merge.
 
-**Accepted by you.** The console says so only when jorch would merge on that yes, as `checkAccepted` in `src/gates.mjs` of jorch judges it:
+**Accepted by you.** The console says so only when jorch would merge on that yes, as `checkAccepted` in `src/gates-about.mjs` of jorch judges it:
 
 - the **last** `acceptance` gate, by `id`, of this plan at the revision of the run, whose `subject` is the commit that the worktree is at,
   has `decision = 'accept'` or `'merge-untried'`. It may be of another session of the plan. Any later question about this commit takes the yes back: answered "Not

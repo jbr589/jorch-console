@@ -5,12 +5,15 @@ import { test } from 'node:test';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
-test('release D7: package.json, its lock, the clone of the README and the section of the changelog say one version', () => {
+test('release D7: package.json, its lock, the tags of the README and the section of the changelog say one version', () => {
   const { version } = JSON.parse(read('package.json'));
   assert.match(version, /^\d+\.\d+\.\d+$/);
   const lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
-  assert.deepEqual([...read('README.md').matchAll(/git clone --branch v(\S+)/g)].map((found) => found[1]), [version]);
+  // Each command that names a tag: the clone of a newcomer, then the fetch and the switch of an update.
+  for (const command of [/git clone --branch v(\S+)/g, /git fetch\b.*?\bv(\d\S*)/g, /git switch\b.*?\bv(\d\S*)/g]) {
+    assert.deepEqual([...read('README.md').matchAll(command)].map((found) => found[1]), [version], `${command}`);
+  }
   // Not the first section: a later version under work may be above.
   const section = read('CHANGELOG.md').split(/^## /m).find((part) => part.startsWith(`[${version}]\n`));
   assert.ok(section, `CHANGELOG.md has a section [${version}]`);

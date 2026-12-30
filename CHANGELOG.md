@@ -1,13 +1,22 @@
 # Changes
 
-## [Unreleased]
+## [0.3.0]
 
-- **The evidence of a merge of jorch 0.3.0** is read on the page of a run, and no longer shown as raw text: the numbers of findings, the yes by
-  which they are delivered, the whole suite green on the merge, and work that you had not tried.
+This version goes with jorch 0.3.0. From 0.2.0 or 0.1.0, update the console first, then jorch: the console 0.2.0 cannot read the registry
+of jorch 0.3.0. The README says how.
+
+- **The last version in this form.** The README says it at its top: the console is being rebuilt around one page, your sessions, live. The
+  other pages will go, and what proves useful will come back one piece at a time.
+- **The trials of jorch 0.3.0 are not followed.** The console lists no trial, and does not say that a run waits for you as long as jorch has
+  asked no question about its work. It counts the slot of a run whose trial you have put off, so it may show more slots held than there are,
+  or say that a plan waits for a free slot when it can start. Such a run whose agent has stopped may be in Stuck, while jorch leaves it at
+  rest until you try. `jorch status` has the true state.
+- **The evidence of a merge of jorch 0.3.0** is read on the page of a run: the numbers of findings, the yes by which they are delivered, the
+  whole suite green on the merge, and work that you had not tried.
 - **A merge without trying.** Your yes to merge the work without trying it holds as your yes to accept it: the page of the run says "You agreed
   to its merge without trying it".
-- **Decision to apply** is said only of a go to withdraw or a plan to abandon: a run that works after your yes to deliver its findings is no
-  longer in Stuck.
+- **Decision to apply** is said only of a go to withdraw or a plan to abandon: a run that works after your yes to deliver its findings is not
+  in Stuck.
 - **The yes given ahead** says, with a registry of schema 10, that it covers the finished runs whose work is all on the trunk.
 - **The mouse in the terminal screen.** A click chooses a line, a click on the chosen one or two quick clicks open its window, and the wheel moves
   the choice over the lists and scrolls a detail that is too high, as `d` and `u` do; a line says where there is more. `m` turns the mouse off to
@@ -19,24 +28,26 @@
 - **Costs.** A new page shows what your closed sessions have cost, at API prices: the total with a bar for each day, then a table of the
   sessions with their time and cost, beside the estimate of the plan for a run. It filters by period, repository, type and words, sorts by any
   column, and keeps the choice in its address. "Costs" is now a link of the bar. It reads the texts of the plans of closed runs with git, and
-  needs a registry of schema 7 or later.
+  needs a registry of schema 7 or later. What OpenCode has used is not in the amounts.
 - **A logo and a tab icon.** The README shows the logo of the console, and the tab of the browser has its icon, in the dark or the light form
   by the theme of the browser, not by the theme chosen in the console.
 - **The Claude quota.** On Sessions, under the slots: the share of the week used, the part of it used today, the reset, the time of the reading,
   the window of 5 hours when there is one, and the ceiling of the day, with what you have said of it: your correction, your yes until midnight or
   your wait. A plan held by the ceiling says in the queue that it waits for you, with one entry in Waiting for you, or for tomorrow once you have
-  said to wait. It needs a jorch that keeps the reading in `usage.json`. The page no longer says that jorch refuses such a plan.
+  said to wait. The share is that of a Claude subscription, and needs jorch 0.3.0: with an older one, the page says that it is not read yet.
 - **The question that waits, in the header of a run.** While a gate of the run waits for its answer, its page says "Waits for your answer: G7" under
   the line of the connection, and the number leads to the gate. Without one, there is no line.
 - **More links to touch.** On Sessions, the name of a plan and the type of a gate are 44 px high to touch, as the name of a plan in the header of the
   page of a run. None is over another place to touch, and no entry is more than 12 px higher.
-- **Schemas 8, 9 and 10 of the registry**, which a later version of jorch than 0.2.0 writes. The console reads schemas 2 to 10, so it can be
-  updated before jorch. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows as such. Schema 9 keeps
-  which model of OpenCode writes a task, and what jorch keeps of its calls. Schema 10 keeps the trial of the work of a run, which you run with
-  `jorch try`. Nothing that schemas 9 and 10 add is sent to the browser: the console does not list the trials, and does not say that a run waits
-  for one. On Sessions, "Last act" says in words that writing by OpenCode was asked or has ended, or that a trial was shown to you.
+- **Schema 10 of the registry**, that of jorch 0.3.0. The console reads schemas 2 to 10, so it can be updated before jorch. Schemas 8 and 9,
+  which no released jorch writes, are read too. Schema 8 keeps whether Claude in Chrome is asked for a talk or a framing, which no page shows
+  as such. Schema 9 keeps which model of OpenCode writes a task, and what jorch keeps of its calls. Schema 10 keeps the trial of the work of a
+  run, which you run with `jorch try`. Nothing that schemas 9 and 10 add is sent to the browser. On Sessions, "Last act" says in words that
+  writing by OpenCode was asked or has ended, or that a trial was shown to you.
 - **The commit to try of a talk.** Under "Commit to try", the question of a talk shows its commit alone, without the paths of the tests that
   jorch writes with it.
+- **Concept pages** brought up to date with jorch 0.3.0: the introduction, cost, epics, gates, guards, integration, plans, the queue,
+  sessions, tasks and typed agents. They say what is not built yet.
 
 ## [0.2.0]
 

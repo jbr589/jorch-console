@@ -1,6 +1,6 @@
 {
   "name": "jorch-console",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The web console of jorch: what its sessions do, read from its registry, and its concept pages.",
   "private": true,
   "type": "module",

@@ -11,6 +11,9 @@ The steps are called [tasks](task.md), and they are done one after the other. Th
 plan can also name **prerequisites**, other plans that it builds on. Each plan has a size: small, medium or large. A
 single small job is simply a small plan with one task.
 
+Not built yet: plans of several tasks, and the sizes medium and large. Today every plan is small and has one task, and a
+larger piece of work is several plans that wait for one another. Each has its own go.
+
 For such a job you need no session to prepare the plan. You say it in a sentence to the [orchestrator](orchestrator.md),
 which writes a **brief**, a plan of one task and about fifteen lines, and jorch adds it to the shared code. You read it
 whole in the question that asks for your go, and only that question gives it.
@@ -27,6 +30,10 @@ the list of gardeners. You read it, give your go once, and it waits for its turn
 
 The plan also says that you want to accept the result. So before the page joins the shared code, a [gate](gate.md) asks
 you to try it. You find a wrong plot number, the session corrects it, and you say yes.
+
+A plan says when you try the result: before it joins the shared code, as here; after, when you want, while the trial stays
+in a list; or not at all. You may change this when you give your go. Before the result has joined, you may also put a trial
+off: the work then waits, or you have it join the shared code and try it later.
 
 ## States
 
