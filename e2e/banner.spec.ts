@@ -450,20 +450,51 @@ test.describe('a site built again', () => {
   });
 });
 
-test('D6: at 360 px the five views are whole in their row with "Sessions (12)", without scrolling', async ({ page, live }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await show(page, live, (registry) => loaded(registry, { gates: 12 }));
-  const nav = page.getByRole('navigation', { name: 'Views' });
-  await expect(menu(page)).toHaveText('Sessions (12)');
-  const row = (await nav.boundingBox())!;
-  for (const name of ['Concepts', 'Sessions (12)', 'Plans', 'Ideas', 'Costs']) {
-    const box = (await nav.getByRole('link', { name }).boundingBox())!;
-    expect(box.x, name).toBeGreaterThanOrEqual(row.x);
-    expect(box.x + box.width, name).toBeLessThanOrEqual(row.x + row.width);
-    expect(box.height, name).toBeLessThanOrEqual(33);
+/** The font of the system stack here, and DejaVu Sans, in which the CI draws: wider, and it must be installed. */
+for (const font of ['of the system', 'DejaVu Sans']) {
+  test(`D6: at 360 px the five views are whole in their row with "Sessions (12)", without scrolling, in the font ${font}`, async ({ page, live }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await show(page, live, (registry) => loaded(registry, { gates: 12 }));
+    const nav = page.getByRole('navigation', { name: 'Views' });
+    const links = nav.getByRole('link');
+    await expect(menu(page)).toHaveText('Sessions (12)');
+    if (font === 'DejaVu Sans') {
+      await page.evaluate(() => document.documentElement.style.setProperty('--font-ui', '"DejaVu Sans"'));
+      // A family that is not installed falls back without a word: the browser is asked what it has drawn each link with.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('DOM.enable');
+      await cdp.send('CSS.enable');
+      // It answers with what is already laid out, the old font until the browser has drawn a frame: asked until it has drawn.
+      await expect.poll(async () => {
+        const { root } = await cdp.send('DOM.getDocument');
+        const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'nav[aria-label="Views"] a' });
+        return Promise.all(nodeIds.map(async (nodeId) =>
+          (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts.map((used) => used.postScriptName).join()));
+      }, { message: 'DejaVu Sans must be installed' }).toEqual(['DejaVuSans', 'DejaVuSans-Bold', 'DejaVuSans', 'DejaVuSans', 'DejaVuSans']);
+      await expect(links.nth(1)).toHaveCSS('font-weight', '600');
+    }
+    const row = (await nav.boundingBox())!;
+    for (const name of ['Concepts', 'Sessions (12)', 'Plans', 'Ideas', 'Costs']) {
+      const link = nav.getByRole('link', { name });
+      const box = (await link.boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(row.x);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(row.x + row.width);
+      expect(box.height, name).toBeLessThanOrEqual(33);
+    }
+    expect(row.x + row.width).toBeLessThanOrEqual(360);
+    expect(await nav.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollLeft])).toEqual([0, 0]);
+    for (const link of await links.all()) await expect(link).toHaveCSS('font-size', '13px');
+  });
+}
+
+test('D6: the links of the views take 13 px under 480 px, and 14 px from there', async ({ page }) => {
+  const links = page.getByRole('navigation', { name: 'Views' }).getByRole('link');
+  await open(page, '/', 'dark');
+  await expect(links).toHaveCount(5);
+  for (const [width, size] of [[479, '13px'], [480, '14px']] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const link of await links.all()) await expect(link, `at ${width}`).toHaveCSS('font-size', size);
   }
-  expect(row.x + row.width).toBeLessThanOrEqual(360);
-  expect(await nav.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollLeft])).toEqual([0, 0]);
 });
 
 for (const theme of THEMES) {

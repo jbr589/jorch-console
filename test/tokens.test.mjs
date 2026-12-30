@@ -1,5 +1,5 @@
 // Contrast of the tokens of app/styles.css (WCAG 2 relative luminance): text at 4.5:1 at least, the signs that carry a state or
-// the focus at 3:1 at least, in both themes.
+// the focus at 3:1 at least, in both themes. And the size of --fs-xs, which the links of the views take on a narrow screen.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,3 +62,11 @@ for (const [theme, tokens] of Object.entries({ light, dark })) {
     });
   }
 }
+
+test('under 480 px, the links of the views take --fs-xs, which is 13 px', () => {
+  const bar = readFileSync(join(import.meta.dirname, '..', 'app', 'shell', 'top-bar.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const narrow = [...bar.matchAll(/@media\s*\(\s*width\s*<\s*480px\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map(([, rules]) => rules).join(' ');
+  const links = [...narrow.matchAll(/\bnav a\s*\{([^}]*)\}/g)].map(([, body]) => body).join(';');
+  assert.deepEqual([...links.matchAll(/(?<![\w-])font-size\s*:\s*([^;]+?)\s*(?=;|$)/g)].map(([, value]) => value), ['var(--fs-xs)']);
+  assert.deepEqual([...css.matchAll(/--fs-xs\s*:\s*([^;}]+?)\s*[;}]/g)].map(([, value]) => value), ['.8125rem']);
+});

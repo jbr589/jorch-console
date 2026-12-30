@@ -57,7 +57,7 @@ import { ThemeControl } from './theme';
     /* The five views are whole from 360 px: the brand, which leads where the first one does, gives them its room. */
     @media (width < 640px) { .brand { display: none; } }
     @media (width < 480px) { .row { gap: .4rem; padding-inline: .75rem; } .settings { padding-inline: .75rem; } }
-    @media (width < 480px) { ul { gap: 0; } nav a { padding-inline: .2rem; } }
+    @media (width < 480px) { ul { gap: 0; } nav a { padding-inline: .2rem; font-size: var(--fs-xs); } }
   `,
 })
 export class TopBar {

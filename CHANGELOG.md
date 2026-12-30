@@ -46,6 +46,8 @@ of jorch 0.3.0. The README says how.
   writing by OpenCode was asked or has ended, or that a trial was shown to you.
 - **The commit to try of a talk.** Under "Commit to try", the question of a talk shows its commit alone, without the paths of the tests that
   jorch writes with it.
+- **The views at 360 px, in a wider font.** Under 480 px, the links of the bar are at 13 px instead of 14: with the number in "Sessions (12)",
+  "Costs" no longer runs past its row, where it was cut, in a font as wide as DejaVu Sans.
 - **Concept pages** brought up to date with jorch 0.3.0: the introduction, cost, epics, gates, guards, integration, plans, the queue,
   sessions, tasks and typed agents. They say what is not built yet.
 
