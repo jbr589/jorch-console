@@ -5,8 +5,8 @@
   <img src="docs/logo-light.svg" width="320" alt="jorch-console">
 </picture>
 
-> This version is the last one in this form. The console is being rebuilt around one page: your sessions, live. The other pages will go, and
-> what proves useful will come back one piece at a time.
+> **Alpha, under construction.** Anything here may still change. This version is the last one in this form. The console is being rebuilt
+> around one page: your sessions, live. The other pages will go, and what proves useful will come back one piece at a time.
 
 The web console of [jorch](https://github.com/jbr589/jorch), which manages several coding agents side by side on your repositories. It shows
 in your browser what waits for you, what runs, what is stuck and what comes next. Its pages only read: you act in your terminal.
