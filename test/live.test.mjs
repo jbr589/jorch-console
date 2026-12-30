@@ -128,6 +128,7 @@ test('texts: the results of the checks, by commit', () => {
 test('texts: the evidence of an integration, proven or refused', () => {
   const review = { file: 'review.md', verdict: 'no finding' };
   const tests = { files: ['a.test.mjs'], ran: 2 };
+  const counted = { ...review, critical: 0, major: 1, minor: 4 };
   const json = JSON.stringify;
   shapes(readEvidence, [
     [json({ review, tests }), { review, tests }],
@@ -141,6 +142,12 @@ test('texts: the evidence of an integration, proven or refused', () => {
     // The work of others that the merge takes out, by file, or that jorch could not compare.
     [json({ review, tests, undone: ['a.mjs', 'b.mjs'] }), { review, tests, undone: ['a.mjs', 'b.mjs'] }],
     [json({ review, accepted: 'G2', undone: ['unknown'] }), { review, tests: null, accepted: 'G2', undone: ['unknown'] }],
+    // What jorch 0.3.0 adds: the numbers of findings, the yes to deliver them, the suite, and work that was not tried.
+    ...[
+      { review: counted, tests }, { review: { ...counted, gate: 'G12' }, tests }, { review: { ...review, gate: 'G12' }, tests },
+      { review, tests: { ...tests, suite: true } }, { review, tests: { ...tests, criterion: true, suite: true } },
+      { review, tests, untried: true }, { review: { ...counted, gate: 'G12' }, tests, accepted: 'G13', untried: true },
+    ].map((one) => [json(one), one]),
   ], [
     null, ...NOT_OBJECTS, '{}', json({ tests }), json({ review, tests, more: 1 }), json({ review: { file: 'a' } }),
     json({ review: { ...review, verdict: 1 } }), json({ review: { ...review, more: '' } }), json({ review, tests: { ran: 2 } }),
@@ -153,6 +160,14 @@ test('texts: the evidence of an integration, proven or refused', () => {
     json({ review, tests, acceptedBy: 'G2' }), json({ code: 'not-accepted', reason: 'x', accepted: 'G2' }),
     json({ review, undone: [] }), json({ review, undone: [1] }), json({ review, undone: ['a.mjs', null] }),
     json({ review, undone: 'a.mjs' }), json({ review, undone: null }), json({ code: 'x', reason: 'y', undone: ['a.mjs'] }),
+    // The three numbers, or none, and each a whole number from 0.
+    ...['critical', 'major', 'minor'].flatMap((grade) => [undefined, -1, 1.5, '1', null]
+      .map((wrong) => json({ review: { ...counted, [grade]: wrong }, tests }))),
+    ...['G0', 'G2 and G3', 2, null].map((gate) => json({ review: { ...counted, gate }, tests })),
+    ...[false, 'green', null].map((suite) => json({ review, tests: { ...tests, suite } })),
+    ...[false, 'true', 1, null].map((untried) => json({ review, tests, untried })),
+    // A talk without code has no review, and no page here.
+    json({ review: null, tests, accepted: 'G2' }), json({ code: 'x', reason: 'y', untried: true }),
   ]);
 });
 

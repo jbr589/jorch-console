@@ -8,8 +8,9 @@ import { readRun } from '../server/run.mjs';
 import * as made from './support/registry.mjs';
 import { realRun } from './support/real-registry.mjs';
 
-const { T, dead, makeRegistry, addGate, addGo, addIntegration, addPlan, addRun, addSession } = made;
+const { T, dead, makeRegistry, addGate, addGo, addIntegration, addPlan, addReport, addRun, addSession } = made;
 const YES = { state: 'decided', answer: 'Accept it (Recommended)', decision: 'accept', decided_at: T + 20 };
+const UNTRIED = { state: 'decided', answer: 'Merge it without trying it', decision: 'merge-untried', decided_at: T + 20 };
 const NO = { state: 'decided', answer: 'Not as it is', decision: null, decided_at: T + 30 };
 const OPTIONS = '[["Accept it (Recommended)","accept","This commit may be merged."],["Not as it is",null,"Nothing is merged."]]';
 
@@ -43,6 +44,18 @@ test('accepted: the yes of the human to the commit of the worktree, since the la
   assert.deepEqual(acceptance(t, work.registry), holds('G2'));
 });
 
+test('merge untried: a yes to merge without trying holds as one to accept, and says which it is', (t) => {
+  const work = run(t);
+  ask(work, 2, work.head, UNTRIED);
+  assert.deepEqual(acceptance(t, work.registry), { waiting: false, accepted: 'G2', untried: true, unread: false });
+  // The gate says it too, and no other gate: not a yes to accept, nor the same word on a question of another type.
+  ask(work, 3, work.head, YES);
+  addGate(work.registry, 'S2', { id: 4, plan: 1, ...UNTRIED });
+  assert.deepEqual(acceptance(t, work.registry), holds('G3'));
+  assert.deepEqual(read(t, work.registry).gates.map((gate) => [gate.gate, gate.untried]),
+    [['G2', true], ['G3', undefined], ['G4', undefined]]);
+});
+
 // Each of these follows a yes that holds, and takes it back.
 const LOST = {
   'a commit made since': ({ commit }) => commit(),
@@ -65,18 +78,21 @@ const LOST = {
   'the commit pushed already': ({ registry, head }) => addIntegration(registry, 'S2', 'pushed', { head }),
   'the merge of the commit reverted': ({ registry, head }) => addIntegration(registry, 'S2', 'reverted', { head }),
   'a “Not as it is” since': (work) => ask(work, 3, work.head, NO),
+  'a “Keep it waiting” since': (work) => ask(work, 3, work.head, { ...NO, answer: 'Keep it waiting', decision: 'not-yet' }),
   'a question that has lapsed since': (work) => ask(work, 3, work.head, { state: 'lapsed' }),
   'a question answered since, not judged yet': (work) =>
     ask(work, 3, work.head, { answer: 'Accept it (Recommended)', tool_use: 'call-1', decided_at: T + 40 }),
 };
 for (const [way, lose] of Object.entries(LOST)) {
-  test(`accepted: not after ${way}`, (t) => {
-    const work = run(t);
-    ask(work, 2, work.head, YES);
-    assert.deepEqual(acceptance(t, work.registry), holds('G2'));
-    lose(work);
-    assert.equal(acceptance(t, work.registry), undefined);
-  });
+  for (const [kind, yes, said] of [['accepted', YES, holds('G2')], ['merge untried', UNTRIED, { ...holds('G2'), untried: true }]]) {
+    test(`${kind}: not after ${way}`, (t) => {
+      const work = run(t);
+      ask(work, 2, work.head, yes);
+      assert.deepEqual(acceptance(t, work.registry), said);
+      lose(work);
+      assert.equal(acceptance(t, work.registry), undefined);
+    });
+  }
 }
 
 test('accepted: still, while a new go is asked, and answered but not judged yet', (t) => {
@@ -224,4 +240,47 @@ test('running: a merge refused for lack of the yes is told apart from the other 
   // A merge that is at work holds what it was asked with, not a refusal.
   addIntegration(registry, 'S2', 'prepared', { evidence: '{"code":"not-accepted","reason":"made up"}' });
   assert.deepEqual(last(), ['prepared', undefined]);
+});
+
+// The decisions of an arbitration that are to be applied, and some that are not: of findings, of the ceiling, of an update.
+const APPLIED = ['withdraw', 'abandon'];
+const NOT_APPLIED = ['deliver', 'over', 'wait', 'set', 'update', null];
+const arbitrate = (registry, decision) => addGate(registry, 'S2', { ...made.DECIDED, id: 7, plan: 1, subject: 'graft', decision });
+
+test('decision to apply: only a go to withdraw or a plan to abandon, and after any other yes the run works', (t) => {
+  for (const decision of [...APPLIED, ...NOT_APPLIED]) {
+    const registry = makeRegistry(t);
+    made.liveRun(registry);
+    arbitrate(registry, decision);
+    const { stuck, running } = read(t, registry, readOverview);
+    const applied = APPLIED.includes(decision);
+    assert.deepEqual(stuck.map((one) => [one.address, one.cause]), applied ? [['S2', 'decision']] : [], String(decision));
+    assert.deepEqual(running.map((one) => one.address), applied ? ['S1'] : ['S1', 'S2'], String(decision));
+  }
+});
+
+test('decision to apply: without its go, a run is held until its go is withdrawn or its plan abandoned, not after another yes', (t) => {
+  for (const decision of [...APPLIED, ...NOT_APPLIED]) {
+    const registry = makeRegistry(t);
+    made.liveRun(registry, { run: { task: 'done' } });
+    addReport(registry, 'S2', 'blocked');
+    registry.exec("UPDATE plan SET state = 'no go'");
+    arbitrate(registry, decision);
+    assert.deepEqual(read(t, registry).noGo, { decided: APPLIED.includes(decision) }, String(decision));
+    const [stuck] = read(t, registry, readOverview).stuck;
+    assert.equal(stuck.next, APPLIED.includes(decision) ? 'orchestrator' : 'go', String(decision));
+  }
+});
+
+test('decision to apply: a handover is given up for it, and goes on after another yes', (t) => {
+  for (const decision of [...APPLIED, ...NOT_APPLIED]) {
+    const registry = makeRegistry(t);
+    made.runHandingOver(registry);
+    arbitrate(registry, decision);
+    const goesOn = !APPLIED.includes(decision);
+    assert.equal(read(t, registry).handover.goesOn, goesOn, String(decision));
+    const { running, stuck } = read(t, registry, readOverview);
+    const outgoing = [...running, ...stuck].find((one) => one.address === 'S2');
+    assert.equal(outgoing.handover.goesOn, goesOn, String(decision));
+  }
 });

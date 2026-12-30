@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **The evidence of a merge of jorch 0.3.0** is read on the page of a run, and no longer shown as raw text: the numbers of findings, the yes by
+  which they are delivered, the whole suite green on the merge, and work that you had not tried.
+- **A merge without trying.** Your yes to merge the work without trying it holds as your yes to accept it: the page of the run says "You agreed
+  to its merge without trying it".
+- **Decision to apply** is said only of a go to withdraw or a plan to abandon: a run that works after your yes to deliver its findings is no
+  longer in Stuck.
+- **The yes given ahead** says, with a registry of schema 10, that it covers the finished runs whose work is all on the trunk.
 - **The mouse in the terminal screen.** A click chooses a line, a click on the chosen one or two quick clicks open its window, and the wheel moves
   the choice over the lists and scrolls a detail that is too high, as `d` and `u` do; a line says where there is more. `m` turns the mouse off to
   select text, and a command of the detail is then copied as one line. What has not changed on the screen is no longer written again. A touch counts

@@ -352,8 +352,8 @@ test('D8: the closure agreed ahead is said under the slots while it holds, and i
     ask({ id: 52, state: 'decided', answer: 'Yes', decision: 'ahead', subject: new Date(end).toISOString(), decided_at: T });
   });
   const line = group(page, 'Working').getByText('You agreed ahead');
-  const covers = (until: string) => 'You agreed ahead (G52) to the closure of each finished talk or framing, and of each orchestrator that '
-    + `has handed its job over, until ${until} Not of a session that you chose to keep open, nor of one where you have written since it `
+  const covers = (until: string) => 'You agreed ahead (G52) to the closure of each finished talk, framing or run whose work is all on the '
+    + `trunk, and of each orchestrator that has handed its job over, until ${until} Not of a session that you chose to keep open, nor of one where you have written since it `
     + 'finished. To take it back, run this command in a terminal.';
   await expect(line).toHaveText(covers(`${time(end)}.`));
   await expect(group(page, 'Working').locator('pre')).toHaveText('jorch gate withdraw G52');
@@ -376,6 +376,22 @@ test('D8: the closure agreed ahead is said under the slots while it holds, and i
     await expect(line).toHaveCount(0);
   }
 });
+
+for (const schema of [2, 9]) {
+  test.describe(`a registry of schema ${schema}`, () => {
+    test.use({ schema });
+
+    test('D8: the closure agreed ahead covers no run, in the sentence of before', async ({ page, live }) => {
+      await show(page, live, (registry) => {
+        orchestrator(registry);
+        addGate(registry, 'S1', { id: 52, type: 'closure', target: 'S0', subject: '', state: 'decided', answer: 'Yes', decision: 'ahead', decided_at: T });
+      });
+      await expect(group(page, 'Working').getByText('You agreed ahead')).toHaveText('You agreed ahead (G52) to the closure of each finished '
+        + 'talk or framing, and of each orchestrator that has handed its job over, until you take it back. Not of a session that you chose '
+        + 'to keep open, nor of one where you have written since it finished. To take it back, run this command in a terminal.');
+    });
+  });
+}
 
 test('D4: what is not known is written unknown, never idle', async ({ page, live }) => {
   await show(page, live, (registry) => orchestrator(registry, { turn: null, turn_at: null, background: null }));

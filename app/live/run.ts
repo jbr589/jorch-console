@@ -4,10 +4,14 @@ import type { RunDetail } from './types';
 
 export interface Result { commit: string; green: boolean; why: string | null }
 // `criterion`: that of the plan was run on the merge too, since others had landed beside the branch.
-export interface Tests { files: string[]; ran: number; criterion?: true }
+// `suite`: the whole suite of the repository was run on the merge.
+export interface Tests { files: string[]; ran: number; criterion?: true; suite?: true }
+// The numbers of findings, together or not at all, and `gate`: the yes by which the serious ones were delivered. From jorch 0.3.0.
+export interface Review { file: string; verdict: string; critical?: number; major?: number; minor?: number; gate?: string }
+// `untried`: the human had not tried the work.
 // `undone`: the files where the merge takes out what others had landed, or `unknown` when jorch could not compare.
 export type Evidence =
-  | { review: { file: string; verdict: string }; tests: Tests | null; accepted?: string; undone?: string[] }
+  | { review: Review; tests: Tests | null; accepted?: string; undone?: string[]; untried?: true }
   | { code: string; reason: string };
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -17,6 +21,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** A member that the page would not show makes another shape: nothing is left out in silence. */
 const has = (value: unknown, ...names: string[]): value is Record<string, unknown> =>
   isObject(value) && Object.keys(value).every((name) => names.includes(name));
+const isGate = (value: unknown): value is string => isText(value) && /^G[1-9]\d*$/.test(value);
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
 
 function parse(text: string | null): unknown {
   try {
@@ -43,16 +49,23 @@ export function readEvidence(text: string | null): Evidence | null {
     const { code, reason } = value;
     return isText(code) && isText(reason) ? { code, reason } : null;
   }
-  if (!has(value, 'review', 'tests', 'accepted', 'undone')) return null;
-  const { review, tests = null, accepted, undone } = value;
+  if (!has(value, 'review', 'tests', 'accepted', 'undone', 'untried')) return null;
+  const { review, tests = null, accepted, undone, untried } = value;
+  if (untried !== undefined && untried !== true) return null;
   if (undone !== undefined && !(isTexts(undone) && undone.length)) return null;
-  if (accepted !== undefined && !(isText(accepted) && /^G[1-9]\d*$/.test(accepted))) return null;
-  if (!has(review, 'file', 'verdict') || !isText(review['file']) || !isText(review['verdict'])) return null;
-  if (tests !== null && !(has(tests, 'files', 'ran', 'criterion') && isTexts(tests['files']) && typeof tests['ran'] === 'number'
-    && (tests['criterion'] === undefined || tests['criterion'] === true))) return null;
+  if (accepted !== undefined && !isGate(accepted)) return null;
+  if (!has(review, 'file', 'verdict', 'critical', 'major', 'minor', 'gate') || !isText(review['file']) || !isText(review['verdict'])) {
+    return null;
+  }
+  const counts = [review['critical'], review['major'], review['minor']];
+  if (counts.some((count) => count !== undefined) && !counts.every(isCount)) return null;
+  if (review['gate'] !== undefined && !isGate(review['gate'])) return null;
+  if (tests !== null && !(has(tests, 'files', 'ran', 'criterion', 'suite') && isTexts(tests['files']) && typeof tests['ran'] === 'number'
+    && [tests['criterion'], tests['suite']].every((one) => one === undefined || one === true))) return null;
   return {
-    review: review as { file: string; verdict: string }, tests: tests as Tests | null,
+    review: review as unknown as Review, tests: tests as Tests | null,
     ...(accepted !== undefined && { accepted }), ...(undone !== undefined && { undone: undone as string[] }),
+    ...(untried === true && { untried }),
   };
 }
 

@@ -333,7 +333,7 @@ restart it; `request-overdue`, `handover-failed` and the `late` of an instructio
 | --- | --- | --- |
 | Start failed | observed `failed-start` | the orchestrator |
 | Interrupted | observed `interrupted`, and not a run that jorch is closing, as below. With a gate still `asked`, `asks` above 0, without an answer: "its question cannot be answered until it is resumed". Else, with one that has its `tool_use`: "Its question has your answer, which jorch has not counted yet." | the orchestrator, or you as below |
-| Decision to apply | an `arbitration` gate of the session is `decided` with `executed = 0` and a `decision` that is not NULL (a choice or a free decision has none) | the orchestrator |
+| Decision to apply | an `arbitration` gate of the session is `decided` with `executed = 0` and the `decision` `withdraw` or `abandon`, as `pendingArbitration` in `src/gates.mjs` of jorch. No other is to be applied: a choice or a free decision has none, and after `deliver`, the yes to deliver findings, the run works | the orchestrator |
 | Failed twice | the run is live, its plan is not `no go`, its task is `failed` with `failures > 1`, and no `arbitration` gate of the session with an empty `subject` is `asked` or `decided` | the session |
 | Report blocked, Report question | the last report with `stale = 0` has this verdict, and no gate of the session is `asked` with `asks` above 0, with its answer or without: an announced go hides neither | the orchestrator, or you as below |
 
@@ -514,7 +514,7 @@ not reached says so.
 | Launch | `worktree`: `path`, `branch`, `base`, `state` |
 | Task | `task`: `state`, `failures`, `start_commit`, `checked_commit`; `results` is JSON, `{"<commit>": {"green": true}}` or `{"green": false, "why": "<text>"}` |
 | Gates | every `gate` of the session: `type`, `state`, `question`, `answer`, `note`, `decided_at`, `source`, `asks` |
-| Integration | every `integration` of the run: `state`, `head`, `expected`, `merge`; `evidence` is JSON, `{"review": {"file", "verdict"}, "tests": {"files", "ran"}}`, with `"criterion": true` in `tests` when others had landed beside the branch and the criterion of the plan was run on the merge too, or `{"code", "reason"}` once refused; see also "Work of others taken out" and "The acceptance" |
+| Integration | every `integration` of the run: `state`, `head`, `expected`, `merge`; `evidence` is JSON, `{"review": {"file", "verdict"}, "tests": {"files", "ran"}}`, with `"criterion": true` in `tests` when others had landed beside the branch and the criterion of the plan was run on the merge too, or `{"code", "reason"}` once refused; see also "What jorch 0.3.0 adds to the evidence", "Work of others taken out" and "The acceptance" |
 | Report | every `report`: `version`, `verdict`, `stale`, `precheck`, `acknowledged`; `fields` is a JSON object of texts by label, `anomalies` a JSON list of texts, `detail` a text |
 | Events | the last 200 `event` rows whose `actor` or `object` is the address, or whose `object` holds one of the gates above. A `gate-answer` event may name several, separated by a space |
 
@@ -529,6 +529,18 @@ it as it is. The step Go does not change: it is the record of the go that starte
 against what the human typed; `entry`, the whole message, may speak of something else, and neither the server nor the page gives it. When the
 question of such a gate is empty, the question says "none: no question was shown": the human named the plan, or recorded a decision with
 `jorch decide`, which writes an `arbitration` of this `source` with an empty question. A gate with `source = 'question'` does not change.
+
+**What jorch 0.3.0 adds to the evidence.** A key that is not there changes nothing. Any other key or value is another shape.
+
+- `review` may hold `critical`, `major` and `minor`, the numbers of findings, whole numbers from 0, all three or none. The page says
+  "Findings: 0 critical, 1 major, 4 minor".
+- `review` may hold `gate`, `"G<id>"`: the yes by which the findings are delivered. Once the merge has landed, the page says "Delivered
+  with its findings by your yes: G<id>". Before, it says neither delivered nor merged: "Your yes to its findings, when this merge was
+  prepared: G<id>". The number is a link when the page has the gate.
+- `tests` may hold `"suite": true`: "Whole suite: green on the merge".
+- The evidence may hold `"untried": true`: the human had not tried the work. Once landed: "You had not tried the work when it was
+  merged." Before: "When this merge was prepared, you had not tried the work." jorch may take it back when the merge lands. It is not
+  said where "You agreed to its merge without trying it" is, as in "The acceptance".
 
 **Work of others taken out.** The evidence of a merge, of a plan as of another session, has one more key when the merge removes or rewrites a line that others
 have landed since the session began: `"undone": ["<file>", ...]`, or `["unknown"]` when jorch could not compare. It is written by the versions of jorch after
@@ -1621,23 +1633,25 @@ Left aside: the level of a talk or of a framing, in `session.tier` and `session.
 ## A closure agreed ahead
 
 From its version 0.2.0, jorch lets the human agree ahead to the closure of each finished talk or framing, and of each orchestrator that has handed
-its job over. The schema does not change for it: this
-yes is a row of `gate`.
+its job over; from its version 0.3.0, of each finished run too. The schema does not change for it: this
+yes is a row of `gate`. What it covers is told by the schema of the registry: 10 is that of jorch 0.3.0.
 
 It is in force when the last `gate` with `type = 'closure'` and `target = 'S0'`, by `id` and whatever its state, has `decision = 'ahead'`, and when
 its end has not passed. The end is its `subject`, a date in UTC, or an empty text when there is none. The last question counts: once it is asked again,
 the former yes is over. The clock decides, at each read.
 
 **On Sessions**, in Working, under the line of the slots, and only while it is in force: "You agreed ahead (G52) to the closure of each finished
-talk or framing, and of each orchestrator that has handed its job over, until 25 Dec 2026, 08:00.", or "until you take it back.", then "Not of a
+talk, framing or run whose work is all on the trunk, and of each orchestrator that has handed its job over, until 25 Dec 2026, 08:00.", or
+"until you take it back.", then "Not of a
 session that you chose to keep open, nor of one where you have written since it finished.", then "To take it back, run this command in a
-terminal.", with `jorch gate withdraw G52`. For jorch, a session is also left out when your last answer about its closure is no yes, and it closes
-no run this way.
+terminal.", with `jorch gate withdraw G52`. With schemas 2 to 9, the sentence says "to the closure of each finished talk or framing, and of each
+orchestrator" instead, the rest as above: jorch closes no run this way there. For jorch, a session is also left out when your last answer about
+its closure is no yes.
 
 The question itself, with the target `S0`, is about no session in particular. It is in Waiting for you as any other gate, with its own words.
 
 ```ts
-interface Overview { ahead: { gate: string; ends: number | null } | null } // `ends` null: until the human takes it back
+interface Overview { ahead: { gate: string; ends: number | null; runs?: true } | null } // `ends` null: until you take it back; `runs`: schema 10
 ```
 
 Left aside: which orchestrator was closed by this yes, which the event `close` of jorch keeps.
@@ -1658,14 +1672,20 @@ says `◆` Waits for your yes, not merged instead of "waiting": in At rest, on P
 its answer, which jorch has still to judge. When the plan file changes on the trunk meanwhile, the question stays open and the run still says
 that it waits: jorch ends the question once it is answered.
 
+**Merged without trying.** From jorch 0.3.0, the human may also answer the question of the acceptance by a yes to merge without trying the
+work: its `decision` is `merge-untried`. It holds by the same rules as `accept`, below. Wherever the page of a run says "Accepted by you:
+G<id>", it says for this yes "You agreed to its merge without trying it: G<id>".
+
 **A merge refused for lack of a yes** has the code `not-accepted`. This is ordinary work, not a failure: its integration says `○` Not merged:
-your yes was missing, in Working or At rest and on the page of the run, which keeps the code and the reason of jorch. It says what was so when jorch
+your yes was missing, in Working or At rest and on the page of the run, which keeps the code and the reason of jorch and says "Not a failure:
+when this merge was asked, your word did not let this very commit land.": jorch 0.3.0 gives this code also for a plan whose trial is after
+the merge, or that has none, when your last answer about the commit holds it back. The pill says what was so when jorch
 refused it, which may be after its tests: a yes given since changes it only at the next merge.
 
 **Accepted by you.** The console says so only when jorch would merge on that yes, as `checkAccepted` in `src/gates.mjs` of jorch judges it:
 
 - the **last** `acceptance` gate, by `id`, of this plan at the revision of the run, whose `subject` is the commit that the worktree is at,
-  has `decision = 'accept'`. It may be of another session of the plan. Any later question about this commit takes the yes back: answered "Not
+  has `decision = 'accept'` or `'merge-untried'`. It may be of another session of the plan. Any later question about this commit takes the yes back: answered "Not
   as it is", `lapsed`, unanswered, or answered and not judged yet;
 - its `decided_at` is later than that of every gate of the plan with `type = 'go'` and `decision = 'go'`;
 - the run is live, its session has not `reported`, the plan is `running` at the revision of the run, and no `integration` of the run has
@@ -1682,7 +1702,9 @@ committed, a conflict, an instruction that holds integrations.
 **The evidence of a merge** has one more key when the plan asks: `"accepted": "G<id>"`. It is shown as "Accepted by you: G<id>", with a link
 when the page has the gate. On an integration that has landed, it is the record of what jorch checked. On one that has not, it is what held
 when the merge was prepared: the page says "Accepted by you" only while the same gate still gives a yes that holds, and else that it is not
-confirmed to hold any more. Without the key, nothing changes.
+confirmed to hold any more. Without the key, nothing changes. For a yes to merge without trying, the sentence is "You agreed to its merge
+without trying it: G<id>", once, though the evidence has `untried` too. The `decision` of the gate tells which yes it was; when the page does
+not have the gate, `untried` does.
 
 **The reads of git**, on the page of a run only, and only when a yes meets all the rules that the registry alone can tell, with the
 environment and the limit of those of "Slots and queue":
@@ -1701,6 +1723,6 @@ A commit made in the worktree changes nothing in the registry: the next message 
 type Wait = { kind: 'gate'; commit?: string }; // of an `acceptance` gate
 interface Running { waitsForYes?: true; notAccepted?: true }
 interface PlanRow { run: { waitsForYes?: true } | null }
-interface GateRow { commit?: string }
-interface RunDetail { acceptance?: { waiting: boolean; accepted: string | null; unread: boolean } } // absent: nothing to say
+interface GateRow { commit?: string; untried?: true } // `untried`: its `decision` is `merge-untried`
+interface RunDetail { acceptance?: { waiting: boolean; accepted: string | null; untried?: true; unread: boolean } } // absent: nothing to say
 ```

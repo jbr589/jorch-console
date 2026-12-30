@@ -65,7 +65,8 @@ class LastRun {
           @if (run.shown !== run.stored) {<span>({{ run.stored }} in the registry)</span>}
         </p>
         @if (run.acceptance?.accepted; as yes) {
-          <p>Accepted by you: <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" />. No merge of it is recorded yet.</p>
+          <p>{{ run.acceptance?.untried ? 'You agreed to its merge without trying it' : 'Accepted by you' }}: <ng-container
+            *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" />. No merge of it is recorded yet.</p>
         }
         @if (run.acceptance?.unread) {
           <p>Whether your yes still holds cannot be told: git cannot read the worktree of the run, or its plan on the trunk.</p>
@@ -150,14 +151,25 @@ class LastRun {
               <div><dt>Merge</dt><dd><code>{{ one.merge ?? 'none' }}</code></dd></div>
             </dl>
             <h4>Evidence</h4>
-            @if (one.unaccepted) {<p>Not a failure: this plan is merged only with your yes to the very commit that lands.</p>}
+            @if (one.unaccepted) {<p>Not a failure: when this merge was asked, your word did not let this very commit land.</p>}
             @if (one.accepted; as yes) {
               @if (one.landed || run.acceptance?.accepted === yes) {
-                <p>Accepted by you: <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" /></p>
+                <p>{{ one.agreedUntried ? 'You agreed to its merge without trying it' : 'Accepted by you' }}: <ng-container
+                  *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" /></p>
               } @else {
                 <p>Your yes in <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" />, given when this merge
                   was prepared, is not confirmed to hold any more.</p>
               }
+            }
+            <!-- Until it has landed, nothing is delivered nor merged. -->
+            @if (one.delivery; as yes) {
+              <p>{{ one.landed ? 'Delivered with its findings by your yes' : 'Your yes to its findings, when this merge was prepared' }}:
+                <ng-container *ngTemplateOutlet="ref; context: { $implicit: yes, run: run }" /></p>
+            }
+            <!-- Not said twice: the yes to merge without trying it, where it is shown, has said it. -->
+            @if (one.untried && !(one.agreedUntried && (one.landed || run.acceptance?.accepted === one.accepted))) {
+              <p>{{ one.landed ? 'You had not tried the work when it was merged.'
+                : 'When this merge was prepared, you had not tried the work.' }}</p>
             }
             @if (one.read; as read) {
               <dl>
@@ -167,6 +179,9 @@ class LastRun {
                 } @else {
                   <div><dt>Review</dt><dd>{{ read.review.verdict }}</dd></div>
                   <div><dt>Review file</dt><dd><code>{{ read.review.file }}</code></dd></div>
+                  @if (read.review.critical !== undefined) {
+                    <div><dt>Findings</dt><dd>{{ read.review.critical }} critical, {{ read.review.major }} major, {{ read.review.minor }} minor</dd></div>
+                  }
                   @if (read.undone; as undone) {
                     <div><dt>Work of others taken out</dt><dd>@for (file of undone; track $index) {<code>{{ file }}</code>}</dd></div>
                   }
@@ -174,6 +189,7 @@ class LastRun {
                     <div><dt>Tests run</dt><dd>{{ tests.ran }}</dd></div>
                     <div><dt>Test files</dt><dd>@for (file of tests.files; track $index) {<code>{{ file }}</code>} @empty {none}</dd></div>
                     @if (tests.criterion) {<div><dt>Criterion</dt><dd>green on the merge too</dd></div>}
+                    @if (tests.suite) {<div><dt>Whole suite</dt><dd>green on the merge</dd></div>}
                   } @else {<div><dt>Tests</dt><dd>none</dd></div>}
                 }
               </dl>
@@ -303,8 +319,12 @@ export class RunPage {
       results: readResults(run.task.results),
       integrations: run.integrations.map((one) => {
         const read = readEvidence(one.evidence);
+        const proof = read && 'review' in read ? read : undefined;
+        const gate = run.gates.find((each) => each.gate === proof?.accepted);
         return {
-          ...one, read, landed: LANDED.includes(one.state), accepted: read && 'review' in read ? read.accepted : undefined,
+          ...one, read, landed: LANDED.includes(one.state), accepted: proof?.accepted, delivery: proof?.review.gate,
+          // Which yes it was, the gate says; when the page has not the gate, `untried` does.
+          untried: proof?.untried, agreedUntried: proof?.accepted !== undefined && (gate ?? proof).untried === true,
           unaccepted: one.state === 'refused' && read !== null && 'code' in read && read.code === 'not-accepted',
         };
       }),

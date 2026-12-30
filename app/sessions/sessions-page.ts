@@ -289,7 +289,8 @@ function inTwoSteps<T>(list: () => T[] | undefined, key: (one: T) => string, wit
         <!-- No links: the focus would go to this line, and not to the entry of a session. -->
         <p class="slots">{{ slots(overview()?.slots) }}</p>
         @if (overview()?.ahead; as ahead) {
-          <p class="slots">You agreed ahead ({{ ahead.gate }}) to the closure of each finished talk or framing, and of each orchestrator
+          <p class="slots">You agreed ahead ({{ ahead.gate }}) to the closure of each finished
+            {{ ahead.runs ? 'talk, framing or run whose work is all on the trunk' : 'talk or framing' }}, and of each orchestrator
             that has handed its job over, until {{ ahead.ends === null ? 'you take it back' : at(ahead.ends) }}. Not of a session that you
             chose to keep open, nor of one where you have written since it finished. To take it back, run this command in a terminal.</p>
           <jc-command [command]="'jorch gate withdraw ' + ahead.gate" />

@@ -37,8 +37,9 @@ function rows({ all, get, schema }, now) {
     report: report(session.address),
     filed: report(session.address, 1),
     integration: get('SELECT state, evidence FROM integration WHERE session = ? ORDER BY id DESC LIMIT 1', session.address),
+    // `pendingArbitration` in src/gates.mjs of jorch: no other decision is to be applied.
     decision: get(`SELECT answer FROM gate WHERE session = ? AND type = 'arbitration' AND state = 'decided' AND executed = 0
-      AND decision IS NOT NULL ORDER BY id DESC LIMIT 1`, session.address),
+      AND decision IN ('withdraw', 'abandon') ORDER BY id DESC LIMIT 1`, session.address),
     arbitrated: get(`SELECT 1 FROM gate WHERE session = ? AND type = 'arbitration' AND subject = '' AND state IN ('asked', 'decided')`,
       session.address) !== undefined,
     // Whether the last question about its closure has a yes that is not carried out.
@@ -320,14 +321,14 @@ function closure({ address, name, closed_at: at, harness_id: harness, run, repor
 }
 
 // The yes given ahead to the closure of each finished talk, framing and former orchestrator, while it holds: its end is a date
-// in UTC, or an empty text.
-function agreedAhead({ closure }, now) {
+// in UTC, or an empty text. From jorch 0.3.0, whose schema is 10, it covers the finished runs too.
+function agreedAhead({ closure, schema }, now) {
   if (closure?.decision !== 'ahead') return null;
   const end = String(closure.subject ?? '');
   // A time without its zone is in UTC too, which `Date.parse` would take for the time of this machine.
   const ends = end ? Date.parse(/T| /.test(end) && !/(Z|[+-]\d\d:?\d\d)$/i.test(end) ? `${end}Z` : end) : null;
   // An end that cannot be read is not said to be still to come.
-  return ends === null || ends > now ? { gate: `G${closure.id}`, ends } : null;
+  return ends === null || ends > now ? { gate: `G${closure.id}`, ends, ...(schema >= 10 && { runs: true }) } : null;
 }
 
 function overview(read, dir, now) {

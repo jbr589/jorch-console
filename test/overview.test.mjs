@@ -378,7 +378,7 @@ test('ahead: the yes given ahead holds by the last question about S0, until its 
   });
   assert.equal(ahead(), null);
   ask({ id: 52 });
-  assert.deepEqual(ahead(), { gate: 'G52', ends: null });
+  assert.deepEqual(ahead(), { gate: 'G52', ends: null, runs: true });
   // A later question of another closure, and one of another type, say nothing of this yes.
   ask({ id: 53, target: 'S2', decision: 'close' });
   made.addGate(registry, 'S1', { id: 54, type: 'arbitration', target: 'S0', subject: 'x', state: 'decided', answer: 'No' });
@@ -387,7 +387,7 @@ test('ahead: the yes given ahead holds by the last question about S0, until its 
   const utc = new Date(end).toISOString();
   for (const subject of [utc, utc.replace('Z', ''), utc.replace('Z', '+00:00')]) {
     registry.exec(`UPDATE gate SET subject = '${subject}' WHERE id = 52`);
-    assert.deepEqual(ahead(), { gate: 'G52', ends: end }, subject);
+    assert.deepEqual(ahead(), { gate: 'G52', ends: end, runs: true }, subject);
   }
   for (const subject of [new Date(Date.now() - 1000).toISOString(), 'soon']) {
     registry.exec(`UPDATE gate SET subject = '${subject}' WHERE id = 52`);
@@ -585,4 +585,15 @@ test('running: neither the integration of a framing nor its report is shown', (t
   made.addReport(registry, 'S2', 'done', 'none');
   const [, framing] = again(t, registry).running;
   assert.deepEqual([framing.type, framing.integration, framing.report], ['framing', null, null]);
+});
+
+test('ahead: it covers the runs from schema 10, and no former schema says so', (t) => {
+  for (const [schema, runs] of [[2, {}], [9, {}], [10, { runs: true }]]) {
+    const registry = makeRegistry(t, { schema });
+    made.liveRun(registry);
+    made.addGate(registry, 'S1', {
+      id: 52, type: 'closure', target: 'S0', subject: '', state: 'decided', answer: 'Yes', decision: 'ahead', decided_at: made.T,
+    });
+    assert.deepEqual(again(t, registry).ahead, { gate: 'G52', ends: null, ...runs }, `schema ${schema}`);
+  }
 });

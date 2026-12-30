@@ -74,8 +74,10 @@ function rows({ all, get, schema }, address) {
 // `waiter` is the session whose questions can be answered now, or null.
 const gateRow = (gate, waiter) => {
   const { id, session, type, subject, state, question, answer, note, decided_at: at, tool_use: answered, asks, source } = gate;
+  const untried = type === 'acceptance' && gate.decision === 'merge-untried';
   return {
     gate: `G${id}`, session, type, state, question, answer, note, at, ...(type === 'acceptance' && { commit: subject }),
+    ...(untried && { untried }),
     // Given in writing, without a question on screen: the answer is then the words of the human.
     ...(source === 'free' && { free: true }),
     ...questionOf(gate, session === waiter && state === 'asked' && asks > 0 && answered === null),
@@ -88,9 +90,10 @@ function detail({
   const now = Date.now();
   const names = namesOf(repos);
   const observe = (session) => ({ ...session, observed: observedState(session, { asked: Boolean(session.asked), alive: isAlive, now }) });
-  // What the human has decided of a failure, and that nobody has carried out yet.
+  // What the human has decided of a failure, and that nobody has carried out yet: `pendingArbitration` in src/gates.mjs of jorch.
+  // A choice, a yes to deliver findings or what is said of the ceiling is no such decision.
   const decision = gates.find((one) => one.session === run.address && one.type === 'arbitration' && one.state === 'decided'
-    && one.executed === 0 && one.decision !== null);
+    && one.executed === 0 && ['withdraw', 'abandon'].includes(one.decision));
   const sessions = new Map([{ ...run, decision }, ...incoming].map((one) => [one.address, observe(one)]));
   const handover = handoverOf(handovers, sessions, run.address, now);
   const found = observedIn(handover, sessions.get(run.address).observed);

@@ -13,10 +13,10 @@ export const YES_ASKED = `EXISTS (SELECT 1 FROM gate WHERE gate.session = sessio
  */
 export function standingYeses(all, { run, live, state, planId, planState, revision, authorized }) {
   if (live !== 1 || state === 'reported' || planState !== 'running' || authorized !== revision) return [];
-  return all(`SELECT gate.id, gate.subject AS head FROM gate
+  return all(`SELECT gate.id, gate.subject AS head, gate.decision FROM gate
     WHERE gate.id IN (SELECT max(gate.id) FROM gate WHERE gate.type = 'acceptance' AND gate.plan = ? AND gate.revision = ?
         GROUP BY gate.subject)
-      AND gate.decision = 'accept'
+      AND gate.decision IN ('accept', 'merge-untried')
       AND gate.decided_at > ifnull((SELECT max(gate.decided_at) FROM gate
         WHERE gate.type = 'go' AND gate.decision = 'go' AND gate.plan = ?), 0)
       AND NOT EXISTS (SELECT 1 FROM integration WHERE integration.run = ? AND integration.head = gate.subject
@@ -35,7 +35,8 @@ function held(yeses, worktree, plan) {
   if (at === null) return unread;
   const yes = at.branch === `refs/heads/${worktree.branch}` && yeses.find((one) => one.head === at.head);
   if (!yes) return none;
-  return revision === null ? unread : { accepted: `G${yes.id}`, unread: false };
+  if (revision === null) return unread;
+  return { accepted: `G${yes.id}`, ...(yes.decision === 'merge-untried' && { untried: true }), unread: false };
 }
 
 /**
@@ -45,6 +46,6 @@ function held(yeses, worktree, plan) {
  */
 export function acceptanceOf({ observed, gates, yeses, worktree, plan }) {
   const waiting = observed === 'waiting' && gates.some((one) => one.type === 'acceptance' && one.state === 'asked' && one.tool_use === null);
-  const { accepted, unread } = held(yeses, worktree, plan);
-  return waiting || accepted || unread ? { waiting, accepted, unread } : undefined;
+  const yes = held(yeses, worktree, plan);
+  return waiting || yes.accepted || yes.unread ? { waiting, ...yes } : undefined;
 }

@@ -7,7 +7,8 @@ export interface Message { site: string | null; status: Status; readAt: number |
 export interface Overview {
   waiting: Wait[]; announced: Announced[]; instructions: Instruction[]; requests: OpenRequest[]; stuck: Stuck[]; slots: Slots;
   quota: Quota; running: Running[]; queue: Queued[]; closed: Closed[]; closedTotal?: number; relieved: Relieved[]; plans: PlanRow[];
-  ahead: { gate: string; ends: number | null } | null; // the closure agreed ahead; `ends` null: until the human takes it back
+  // The closure agreed ahead; `ends` null: until the human takes it back; `runs`: it covers the runs too, from schema 10.
+  ahead: { gate: string; ends: number | null; runs?: true } | null;
 }
 
 // The side of a session in a handover that is not transferred, and the other session. `goesOn`: jorch can still make it, else it gives it up.
@@ -148,11 +149,13 @@ export interface RunDetail {
   noGo?: { decided: boolean }; // a live run whose plan is `no go`; `decided`: what becomes of its session, and jorch can act on it
 }
 // What holds of the yes of the human. `waiting`: the question of the run has no answer. `accepted`: `G<id>`, the yes to the present
-// commit of the worktree, not merged yet. `unread`: a yes stands, but git cannot say which commit the worktree is at.
-export interface Acceptance { waiting: boolean; accepted: string | null; unread: boolean }
+// commit of the worktree, not merged yet, and `untried`: that yes is to merge it without trying it. `unread`: a yes stands, but git
+// cannot say which commit the worktree is at.
+export interface Acceptance { waiting: boolean; accepted: string | null; untried?: true; unread: boolean }
 export interface GateRow extends Question {
   gate: string; session: string; type: string; state: string; question: string; answer: string | null; note: string | null; at: number | null;
   commit?: string; // of an `acceptance` gate
+  untried?: true; // of an `acceptance` gate: its yes is to merge without trying the work
   free?: true; // given in writing: `answer` has the words of the human
 }
 
